@@ -64,8 +64,9 @@ val checkNoInternetPermission by tasks.registering {
     inputs.files(mergedManifest)
     outputs.file(marker)
     doLast {
-        val text = mergedManifest.get().asFile.readText()
-        if (Regex("""<uses-permission[^>]*INTERNET""").containsMatchIn(text)) {
+        // Strip XML comments first so prose can never trip the match.
+        val text = mergedManifest.get().asFile.readText().replace(Regex("""<!--.*?-->"""), "")
+        if (Regex("""<uses-permission[^>]*android\.permission\.INTERNET""").containsMatchIn(text)) {
             throw GradleException("Merged manifest contains the INTERNET permission. PDFshelf is offline-only.")
         }
         marker.get().asFile.apply { parentFile.mkdirs() }.writeText("ok\n")

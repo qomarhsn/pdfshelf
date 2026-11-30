@@ -2,8 +2,18 @@ package com.qomarhsn.pdfshelf
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import com.qomarhsn.pdfshelf.core.datastore.SettingsRepository
 import com.qomarhsn.pdfshelf.core.database.PdfshelfDatabase
+import com.qomarhsn.pdfshelf.core.pdf.FileCoverStore
+import com.qomarhsn.pdfshelf.core.pdf.PdfiumInspector
+import com.qomarhsn.pdfshelf.core.saf.SafClient
+import com.qomarhsn.pdfshelf.core.saf.SafFingerprinter
+import com.qomarhsn.pdfshelf.feature.category.CategoryRepository
+import com.qomarhsn.pdfshelf.feature.library.AddBooksUseCase
+import com.qomarhsn.pdfshelf.feature.library.LibraryRepository
+import com.qomarhsn.pdfshelf.feature.library.MissingScanner
+import java.io.File
 
 /**
  * Manual dependency container, created once in [PdfshelfApplication] (see .plan/ARCHITECTURE.md).
@@ -18,4 +28,34 @@ class AppContainer(context: Context) {
     }
 
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(appContext) }
+
+    // ---- M2: library data + import -------------------------------------
+
+    val coverStore: FileCoverStore by lazy {
+        FileCoverStore(File(appContext.filesDir, "covers"))
+    }
+
+    val safClient: SafClient by lazy { SafClient(appContext.contentResolver) }
+
+    val pdfInspector: PdfiumInspector by lazy { PdfiumInspector(appContext.contentResolver) }
+
+    val fingerprinter: SafFingerprinter by lazy { SafFingerprinter(safClient) }
+
+    val libraryRepository: LibraryRepository by lazy {
+        LibraryRepository(database.bookDao(), database.categoryDao(), database.tagDao(), coverStore)
+    }
+
+    val categoryRepository: CategoryRepository by lazy {
+        val db = database
+        CategoryRepository(
+            categories = db.categoryDao(),
+            inTransaction = { block -> db.withTransaction { block() } },
+        )
+    }
+
+    val addBooks: AddBooksUseCase by lazy {
+        AddBooksUseCase(safClient, pdfInspector, fingerprinter, libraryRepository, coverStore)
+    }
+
+    val missingScanner: MissingScanner by lazy { MissingScanner(safClient, libraryRepository) }
 }

@@ -7,7 +7,133 @@
     <string name="nav_books">Books</string>
     <string name="nav_settings">Settings</string>
 
-    <!-- Empty states (M3 replaces the placeholder bodies with real lists) -->
+    <!-- Shared actions -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_add">Add</string>
+    <string name="action_create">Create</string>
+    <string name="action_retry">Try again</string>
+    <string name="action_apply">Apply</string>
+
+    <!-- Content descriptions -->
+    <string name="cd_cover_placeholder">Book cover</string>
+    <string name="cd_book_cover">Cover of %1$s</string>
+    <string name="cd_open_search">Search books</string>
+    <string name="cd_switch_to_list">Switch to list view</string>
+    <string name="cd_switch_to_grid">Switch to grid view</string>
+    <string name="cd_favorite">Favorite</string>
+    <string name="cd_selection_close">Leave selection</string>
+    <string name="cd_sort">Sort</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_overflow">More options</string>
+
+    <!-- Library home -->
     <string name="library_empty">No books on this shelf yet. Add PDFs to start your library.</string>
+    <string name="library_no_shelves">Create a shelf to group your books.</string>
+    <string name="library_load_failed">The library could not be loaded.</string>
+    <string name="section_continue">Continue reading</string>
+    <string name="section_shelves">Shelves</string>
+    <string name="fab_new_shelf">New shelf</string>
+    <string name="fab_add_pdfs">Add PDFs</string>
+    <string name="fab_add_pdfs_here">Add PDFs here</string>
+    <string name="shelf_create_title">New shelf</string>
+    <string name="shelf_create_sub_title">New sub-shelf</string>
+    <string name="shelf_name_field">Shelf name</string>
+
+    <!-- Shelves -->
+    <string name="shelf_action_new_subshelf">New sub-shelf</string>
+    <string name="shelf_action_rename">Rename</string>
+    <string name="shelf_action_move">Move</string>
+    <string name="shelf_action_delete">Delete</string>
+    <string name="shelf_rename_title">Rename shelf</string>
+    <string name="shelf_move_title">Move shelf</string>
+    <string name="shelf_move_top_level">Top level</string>
+    <string name="shelf_move_confirm">Move</string>
+    <string name="shelf_move_rejected">That shelf cannot go inside itself.</string>
+    <string name="shelf_delete_title">Delete %1$s</string>
+    <string name="shelf_delete_text">Its sub-shelves move up one level. Books stay in your library.</string>
+    <string name="shelf_load_failed">This shelf could not be loaded.</string>
+    <string name="shelf_empty">Nothing in this shelf yet. Add PDFs here.</string>
+    <string name="breadcrumb_separator">›</string>
+
+    <!-- Books screen -->
     <string name="books_empty">Books you add appear here.</string>
+    <string name="books_no_match">No books match.</string>
+    <string name="books_clear_search">Clear search and filters</string>
+    <string name="books_search_hint">Search titles, tags, shelves</string>
+    <string name="books_load_failed">The book list could not be loaded.</string>
+    <string name="filter_favorites">Favorites</string>
+    <string name="filter_unread">Unread</string>
+    <string name="filter_in_progress">In progress</string>
+    <string name="filter_missing">Missing</string>
+    <string name="filter_any_shelf">All shelves</string>
+    <string name="filter_any_tag">All tags</string>
+    <string name="filter_clear">Clear</string>
+    <string name="sort_added_desc">Date added, newest first</string>
+    <string name="sort_added_asc">Date added, oldest first</string>
+    <string name="sort_title_asc">Title, A to Z</string>
+    <string name="sort_title_desc">Title, Z to A</string>
+    <string name="sort_recent_desc">Last read, newest first</string>
+    <string name="sort_recent_asc">Last read, oldest first</string>
+
+    <!-- Book rows -->
+    <string name="book_missing_badge">Missing</string>
+    <string name="book_missing_sheet">The file is missing. Relink arrives with backup restore.</string>
+    <string name="book_progress_percent">%1$d%% read</string>
+
+    <!-- Book sheet -->
+    <string name="book_action_favorite">Add to favorites</string>
+    <string name="book_action_unfavorite">Remove from favorites</string>
+    <string name="book_action_rename">Rename</string>
+    <string name="book_action_remove">Remove</string>
+    <string name="book_rename_title">Rename book</string>
+    <string name="book_rename_field">Title</string>
+    <string name="book_remove_title">Remove from library</string>
+    <string name="book_remove_text">Remove %1$s from your library? The PDF file itself stays where it is.</string>
+    <string name="book_sheet_shelves">On shelves</string>
+    <string name="book_sheet_tags">Tags</string>
+    <string name="book_sheet_tag_hint">Add a tag</string>
+
+    <!-- Multi-select -->
+    <string name="selection_count">%1$d selected</string>
+    <string name="bulk_add_to_shelf">Shelf</string>
+    <string name="bulk_tag">Tag</string>
+    <string name="bulk_favorite">Favorite</string>
+    <string name="bulk_tag_dialog_title">Tag books</string>
+    <string name="bulk_tag_dialog_field">Tag name</string>
+    <string name="bulk_remove_title">Remove from library</string>
+    <string name="bulk_remove_text">The selected books leave your library. The PDF files themselves stay where they are.</string>
+    <string name="bulk_shelf_dialog_title">Add to shelves</string>
+    <string name="bulk_shelf_dialog_empty">No shelves yet. Create one from the Library tab.</string>
+
+    <!-- Import (PRD F2) -->
+    <string name="import_add_anyway">Add anyway</string>
+
+    <!-- Units (reader meta lines reuse these) -->
+    <string name="unit_bytes">B</string>
+    <string name="unit_kb">KB</string>
+    <string name="unit_mb">MB</string>
+    <string name="unit_gb">GB</string>
+
+    <plurals name="book_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <plurals name="shelf_books">
+        <item quantity="one">%1$d book</item>
+        <item quantity="other">%1$d books</item>
+    </plurals>
+    <plurals name="import_added">
+        <item quantity="one">Book added</item>
+        <item quantity="other">%1$d books added</item>
+    </plurals>
+    <plurals name="import_duplicates">
+        <item quantity="one">1 duplicate skipped</item>
+        <item quantity="other">%1$d duplicates skipped</item>
+    </plurals>
+    <plurals name="import_failed">
+        <item quantity="one">1 file could not be added</item>
+        <item quantity="other">%1$d files could not be added</item>
+    </plurals>
 </resources>

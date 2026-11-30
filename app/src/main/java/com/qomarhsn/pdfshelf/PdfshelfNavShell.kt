@@ -15,11 +15,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.qomarhsn.pdfshelf.feature.books.BooksScreen
+import com.qomarhsn.pdfshelf.feature.category.CategoryScreen
 import com.qomarhsn.pdfshelf.feature.library.LibraryScreen
 import com.qomarhsn.pdfshelf.feature.settings.SettingsScreen
 import kotlinx.serialization.Serializable
@@ -33,6 +36,10 @@ data object BooksRoute
 @Serializable
 data object SettingsRoute
 
+/** One shelf, pushed on top of the shell (breadcrumbs walk back through ancestors). */
+@Serializable
+data class CategoryRoute(val categoryId: String)
+
 private data class TopDestination(
     val route: Any,
     @StringRes val labelRes: Int,
@@ -45,9 +52,18 @@ private val topDestinations = listOf(
     TopDestination(SettingsRoute, R.string.nav_settings, Icons.Outlined.Settings),
 )
 
+private fun NavHostController.switchTab(route: Any) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
 /**
  * Adaptive navigation shell: bottom bar on phones, navigation rail on tablets and
  * landscape (NavigationSuiteScaffold decides from the window size, see .plan/UX.md).
+ * Breadcrumb taps pop to the ancestor already on the back stack, else push.
  */
 @Composable
 fun PdfshelfNavShell(modifier: Modifier = Modifier) {
@@ -61,13 +77,7 @@ fun PdfshelfNavShell(modifier: Modifier = Modifier) {
             topDestinations.forEach { destination ->
                 item(
                     selected = currentDestination?.hasRoute(destination.route::class) == true,
-                    onClick = {
-                        navController.navigate(destination.route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onClick = { navController.switchTab(destination.route) },
                     icon = {
                         Icon(
                             imageVector = destination.icon,
@@ -80,9 +90,31 @@ fun PdfshelfNavShell(modifier: Modifier = Modifier) {
         },
     ) {
         NavHost(navController = navController, startDestination = LibraryRoute) {
-            composable<LibraryRoute> { LibraryScreen() }
-            composable<BooksRoute> { BooksScreen() }
+            composable<LibraryRoute> {
+                LibraryScreen(
+                    onOpenCategory = { id -> navController.openCategory(id) },
+                    onOpenBooks = { navController.switchTab(BooksRoute) },
+                )
+            }
+            composable<BooksRoute> {
+                BooksScreen()
+            }
             composable<SettingsRoute> { SettingsScreen() }
+            composable<CategoryRoute> { entry ->
+                val route = entry.toRoute<CategoryRoute>()
+                CategoryScreen(
+                    categoryId = route.categoryId,
+                    onOpenCategory = { id -> navController.openCategory(id) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
         }
+    }
+}
+
+private fun NavHostController.openCategory(id: String) {
+    val popped = popBackStack(CategoryRoute(id), inclusive = false)
+    if (!popped) {
+        navigate(CategoryRoute(id)) { launchSingleTop = true }
     }
 }

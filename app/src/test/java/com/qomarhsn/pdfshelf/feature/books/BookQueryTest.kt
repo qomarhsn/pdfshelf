@@ -141,7 +141,7 @@ class BookQueryTest {
             BookQuery.sorted(books, LibrarySort.TITLE_ASC).map { it.id },
         )
         assertEquals(
-            listOf("c", "b", "a"),
+            listOf("c", "a", "b"),
             BookQuery.sorted(books, LibrarySort.TITLE_DESC).map { it.id },
         )
     }

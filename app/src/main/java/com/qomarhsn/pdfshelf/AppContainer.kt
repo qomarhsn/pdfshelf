@@ -11,6 +11,7 @@ import com.qomarhsn.pdfshelf.core.saf.SafClient
 import com.qomarhsn.pdfshelf.core.saf.SafFingerprinter
 import com.qomarhsn.pdfshelf.feature.category.CategoryRepository
 import com.qomarhsn.pdfshelf.feature.library.AddBooksUseCase
+import com.qomarhsn.pdfshelf.feature.library.BookOperations
 import com.qomarhsn.pdfshelf.feature.library.LibraryRepository
 import com.qomarhsn.pdfshelf.feature.library.MissingScanner
 import java.io.File
@@ -58,4 +59,10 @@ class AppContainer(context: Context) {
     }
 
     val missingScanner: MissingScanner by lazy { MissingScanner(safClient, libraryRepository) }
+
+    // ---- M3: library UI ---------------------------------------------------
+
+    val bookOperations: BookOperations by lazy {
+        BookOperations(libraryRepository, categoryRepository)
+    }
 }

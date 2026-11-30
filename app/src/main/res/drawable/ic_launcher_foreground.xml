@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Shelf -->
+    <path
+        android:fillColor="#FFF4EFE6"
+        android:pathData="M32,70 h44 a2,2 0 0 1 2,2 v2 a2,2 0 0 1 -2,2 h-44 a2,2 0 0 1 -2,-2 v-2 a2,2 0 0 1 2,-2 z" />
+    <!-- Book 1: tall, warm -->
+    <path
+        android:fillColor="#FFE0A458"
+        android:pathData="M36,42 h10 v28 h-10 z" />
+    <!-- Book 2: taller, paper white -->
+    <path
+        android:fillColor="#FFFBF8F3"
+        android:pathData="M49,36 h10 v34 h-10 z" />
+    <!-- Book 3: short, leaning on book 2 -->
+    <path
+        android:fillColor="#FF8FB8A8"
+        android:pathData="M62,46 l10,-3 l9,27 l-10,3 z" />
+    <!-- Spine lines -->
+    <path
+        android:strokeColor="#FF2B3A55"
+        android:strokeWidth="1.5"
+        android:pathData="M39,46 h4 M52,40 h4" />
+</vector>

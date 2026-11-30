@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launch theme only; Compose draws the real theme (M1). NoActionBar so nothing flashes above the Compose UI. -->
+    <style name="Theme.PDFshelf" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>

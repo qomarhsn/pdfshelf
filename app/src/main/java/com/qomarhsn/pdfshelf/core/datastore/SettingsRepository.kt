@@ -31,6 +31,11 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             libraryViewMode = prefs.enum(EnumKey.LIBRARY_VIEW_MODE, LibraryViewMode.GRID),
             defaultReadingMode = prefs.enum(EnumKey.DEFAULT_READING_MODE, ReadingMode.CONTINUOUS),
             librarySort = prefs.enum(EnumKey.LIBRARY_SORT, LibrarySort.ADDED_DESC),
+            booksFilters = decodeBooksFilters(
+                chips = prefs[Keys.booksFilterChips],
+                tagId = prefs[Keys.booksFilterTag],
+                categoryId = prefs[Keys.booksFilterCategory],
+            ),
             keepScreenOn = prefs[Keys.keepScreenOn] ?: false,
         )
     }
@@ -41,6 +46,21 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setLibraryViewMode(value: LibraryViewMode) = setEnum(EnumKey.LIBRARY_VIEW_MODE, value)
     suspend fun setDefaultReadingMode(value: ReadingMode) = setEnum(EnumKey.DEFAULT_READING_MODE, value)
     suspend fun setLibrarySort(value: LibrarySort) = setEnum(EnumKey.LIBRARY_SORT, value)
+    suspend fun setBooksFilters(value: BooksFilters) {
+        dataStore.edit { prefs ->
+            prefs[Keys.booksFilterChips] = encodeBooksFilterChips(value)
+            if (value.tagId != null) {
+                prefs[Keys.booksFilterTag] = value.tagId
+            } else {
+                prefs.remove(Keys.booksFilterTag)
+            }
+            if (value.categoryId != null) {
+                prefs[Keys.booksFilterCategory] = value.categoryId
+            } else {
+                prefs.remove(Keys.booksFilterCategory)
+            }
+        }
+    }
     suspend fun setKeepScreenOn(value: Boolean) = set(Keys.keepScreenOn, value)
 
     private suspend fun setEnum(key: Preferences.Key<String>, value: Enum<*>) {
@@ -63,6 +83,9 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val amoled = booleanPreferencesKey("amoled")
         val dynamicColor = booleanPreferencesKey("dynamic_color")
         val keepScreenOn = booleanPreferencesKey("keep_screen_on")
+        val booksFilterChips = stringPreferencesKey("books_filter_chips")
+        val booksFilterTag = stringPreferencesKey("books_filter_tag")
+        val booksFilterCategory = stringPreferencesKey("books_filter_category")
     }
 
     private object EnumKey {
@@ -71,4 +94,29 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val DEFAULT_READING_MODE = stringPreferencesKey("default_reading_mode")
         val LIBRARY_SORT = stringPreferencesKey("library_sort")
     }
+
+    private fun encodeBooksFilterChips(value: BooksFilters): String = buildList {
+        if (value.favorites) add(CHIP_FAVORITES)
+        if (value.unread) add(CHIP_UNREAD)
+        if (value.inProgress) add(CHIP_IN_PROGRESS)
+        if (value.missing) add(CHIP_MISSING)
+    }.joinToString(",")
+
+    /** Unknown tokens are ignored so older or newer builds degrade to plain chips. */
+    private fun decodeBooksFilters(chips: String?, tagId: String?, categoryId: String?): BooksFilters {
+        val active = chips?.splitToSequence(',')?.map { it.trim() }?.toSet() ?: emptySet()
+        return BooksFilters(
+            favorites = CHIP_FAVORITES in active,
+            unread = CHIP_UNREAD in active,
+            inProgress = CHIP_IN_PROGRESS in active,
+            missing = CHIP_MISSING in active,
+            tagId = tagId,
+            categoryId = categoryId,
+        )
+    }
 }
+
+private const val CHIP_FAVORITES = "favorites"
+private const val CHIP_UNREAD = "unread"
+private const val CHIP_IN_PROGRESS = "in_progress"
+private const val CHIP_MISSING = "missing"

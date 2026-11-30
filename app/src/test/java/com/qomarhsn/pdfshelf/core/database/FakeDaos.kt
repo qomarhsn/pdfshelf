@@ -190,6 +190,32 @@ class FakeCategoryDao(private val db: FakeDb) : CategoryDao {
 
     override suspend fun countBooksIn(categoryId: String): Int =
         db.bookCategories.count { it.categoryId == categoryId }
+
+    override fun observeAll(): Flow<List<CategoryEntity>> = flowOf(
+        db.categories.values.sortedWith(compareBy({ it.sortOrder }, { it.name.lowercase() })),
+    )
+
+    override fun observeBookCounts(): Flow<List<CategoryBookCount>> = flowOf(
+        db.bookCategories
+            .groupBy { it.categoryId }
+            .map { (categoryId, joins) -> CategoryBookCount(categoryId, joins.size) },
+    )
+
+    override fun observeCategoryCovers(): Flow<List<CategoryCoverRow>> = flowOf(
+        db.bookCategories
+            .mapNotNull { join -> db.books[join.bookId]?.let { join to it } }
+            .filter { (_, book) -> book.coverPath != null }
+            .groupBy { (join, _) -> join.categoryId }
+            .flatMap { (_, pairs) ->
+                pairs.sortedByDescending { (_, book) -> book.addedAt }.map { (join, book) ->
+                    CategoryCoverRow(join.categoryId, join.bookId, book.coverPath!!)
+                }
+            }
+            .sortedBy { it.categoryId },
+    )
+
+    override fun observeAllMemberships(): Flow<List<BookCategoryEntity>> =
+        flowOf(db.bookCategories.toList())
 }
 
 class FakeTagDao(private val db: FakeDb) : TagDao {
@@ -229,4 +255,6 @@ class FakeTagDao(private val db: FakeDb) : TagDao {
             .mapNotNull { db.tags[it.tagId] }
             .sortedBy { it.name.lowercase() },
     )
+
+    override fun observeAllBookTags(): Flow<List<BookTagEntity>> = flowOf(db.bookTags.toList())
 }

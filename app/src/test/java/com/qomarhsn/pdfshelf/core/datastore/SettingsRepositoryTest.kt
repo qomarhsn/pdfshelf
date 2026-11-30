@@ -79,4 +79,46 @@ class SettingsRepositoryTest {
 
         assertEquals(ThemeMode.SYSTEM, repository.settings.first().themeMode)
     }
+
+    @Test
+    fun `books filters round-trip with tag and category`() = runTest {
+        val repository = newRepository()
+
+        repository.setBooksFilters(
+            BooksFilters(favorites = true, missing = true, tagId = "tag-1", categoryId = "cat-1"),
+        )
+
+        assertEquals(
+            BooksFilters(favorites = true, missing = true, tagId = "tag-1", categoryId = "cat-1"),
+            repository.settings.first().booksFilters,
+        )
+    }
+
+    @Test
+    fun `clearing books filters removes the stored tag and category`() = runTest {
+        val repository = newRepository()
+        repository.setBooksFilters(BooksFilters(unread = true, tagId = "tag-1"))
+
+        repository.setBooksFilters(BooksFilters())
+
+        assertEquals(BooksFilters(), repository.settings.first().booksFilters)
+    }
+
+    @Test
+    fun `corrupt filter chips degrade to no chips`() = runTest {
+        val dir = tmp.newFolder()
+        val store = PreferenceDataStoreFactory.create(
+            produceFile = { File(dir, "test.preferences_pb") },
+        )
+        store.edit {
+            it[stringPreferencesKey("books_filter_chips")] = "favorites,bogus,in_progress"
+            it[stringPreferencesKey("books_filter_tag")] = "tag-9"
+        }
+        val repository = SettingsRepository(store)
+
+        assertEquals(
+            BooksFilters(favorites = true, inProgress = true, tagId = "tag-9"),
+            repository.settings.first().booksFilters,
+        )
+    }
 }

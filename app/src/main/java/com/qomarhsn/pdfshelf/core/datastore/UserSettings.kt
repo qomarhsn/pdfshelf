@@ -9,12 +9,30 @@ enum class LibraryViewMode { GRID, LIST }
 /** How the reader opens a book; per-book overrides are stored on the book row. */
 enum class ReadingMode { CONTINUOUS, PAGED }
 
-/** Sort applied to library and books lists; the Books screen (M3) may add more. */
-enum class LibrarySort { ADDED_DESC, TITLE_ASC, TITLE_DESC, RECENTLY_OPENED }
+/** Sort applied to library and books lists (PRD F4: title, date added, last read, asc/desc). */
+enum class LibrarySort {
+    ADDED_DESC, ADDED_ASC, TITLE_ASC, TITLE_DESC, RECENTLY_OPENED, RECENTLY_OPENED_ASC,
+}
+
+/**
+ * Filter chips on the Books screen (PRD F4). Unread = never opened; in progress = opened at
+ * least once. Tag and category filters pick one shelf/tag each; the choice is remembered.
+ */
+data class BooksFilters(
+    val favorites: Boolean = false,
+    val unread: Boolean = false,
+    val inProgress: Boolean = false,
+    val missing: Boolean = false,
+    val tagId: String? = null,
+    val categoryId: String? = null,
+) {
+    val hasActive: Boolean get() =
+        favorites || unread || inProgress || missing || tagId != null || categoryId != null
+}
 
 /**
  * Everything persisted in Preferences DataStore (see .plan/ARCHITECTURE.md, Data).
- * `filters` is deferred to the Books screen milestone (M3) — the filter set is defined there.
+ * Books filters are remembered per PRD F4.
  */
 data class UserSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -25,5 +43,6 @@ data class UserSettings(
     val libraryViewMode: LibraryViewMode = LibraryViewMode.GRID,
     val defaultReadingMode: ReadingMode = ReadingMode.CONTINUOUS,
     val librarySort: LibrarySort = LibrarySort.ADDED_DESC,
+    val booksFilters: BooksFilters = BooksFilters(),
     val keepScreenOn: Boolean = false,
 )

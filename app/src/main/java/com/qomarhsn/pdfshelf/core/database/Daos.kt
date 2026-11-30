@@ -7,6 +7,12 @@ import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+/** Direct book count of one category, for the shelf tiles (PRD F1). */
+data class CategoryBookCount(val categoryId: String, val bookCount: Int)
+
+/** One (category, cover) pair, newest book first within a category, for the fanned shelf tile. */
+data class CategoryCoverRow(val categoryId: String, val bookId: String, val coverPath: String)
+
 @Dao
 interface BookDao {
 
@@ -89,6 +95,23 @@ interface CategoryDao {
     @Query("SELECT * FROM categories")
     suspend fun all(): List<CategoryEntity>
 
+    /** Flat list for pickers (move target, book sheet categories). */
+    @Query("SELECT * FROM categories")
+    fun observeAll(): Flow<List<CategoryEntity>>
+
+    /** Direct book counts per category; categories without books are absent. */
+    @Query("SELECT categoryId, COUNT(*) AS bookCount FROM book_category GROUP BY categoryId")
+    fun observeBookCounts(): Flow<List<CategoryBookCount>>
+
+    /** Newest-book-first cover rows per category; the UI keeps the first three per shelf. */
+    @Query(
+        "SELECT bc.categoryId AS categoryId, bc.bookId AS bookId, books.coverPath AS coverPath " +
+            "FROM book_category AS bc JOIN books ON books.id = bc.bookId " +
+            "WHERE books.coverPath IS NOT NULL " +
+            "ORDER BY bc.categoryId, books.addedAt DESC",
+    )
+    fun observeCategoryCovers(): Flow<List<CategoryCoverRow>>
+
     @Query("SELECT * FROM categories WHERE parentId = :parentId")
     suspend fun childrenOf(parentId: String): List<CategoryEntity>
 
@@ -134,6 +157,10 @@ interface CategoryDao {
 
     @Query("SELECT COUNT(*) FROM book_category WHERE categoryId = :categoryId")
     suspend fun countBooksIn(categoryId: String): Int
+
+    /** All book-category join rows; the Books screen joins category names in memory for search. */
+    @Query("SELECT * FROM book_category")
+    fun observeAllMemberships(): Flow<List<BookCategoryEntity>>
 }
 
 @Dao
@@ -151,6 +178,10 @@ interface TagDao {
 
     @Query("SELECT * FROM tags ORDER BY name COLLATE NOCASE")
     fun observeAll(): Flow<List<TagEntity>>
+
+    /** All book-tag join rows; the Books screen joins tag names in memory for search. */
+    @Query("SELECT * FROM book_tag")
+    fun observeAllBookTags(): Flow<List<BookTagEntity>>
 
     @Query("UPDATE tags SET name = :name WHERE id = :id")
     suspend fun rename(id: String, name: String)

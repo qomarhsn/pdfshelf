@@ -42,6 +42,9 @@ class LibraryRepository(
 
     fun observeTagsForBook(bookId: String): Flow<List<TagEntity>> = tags.observeTagsForBook(bookId)
 
+    /** All join rows; the Books screen joins tag names in memory for search. */
+    fun observeAllBookTags(): Flow<List<BookTagEntity>> = tags.observeAllBookTags()
+
     // ---- One-shot reads ----------------------------------------------------
 
     suspend fun byId(id: String): BookEntity? = books.byId(id)

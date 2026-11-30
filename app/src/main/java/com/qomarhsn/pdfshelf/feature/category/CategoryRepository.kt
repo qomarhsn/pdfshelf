@@ -1,6 +1,8 @@
 package com.qomarhsn.pdfshelf.feature.category
 
 import com.qomarhsn.pdfshelf.core.database.BookCategoryEntity
+import com.qomarhsn.pdfshelf.core.database.CategoryBookCount
+import com.qomarhsn.pdfshelf.core.database.CategoryCoverRow
 import com.qomarhsn.pdfshelf.core.database.CategoryDao
 import com.qomarhsn.pdfshelf.core.database.CategoryEntity
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +30,18 @@ class CategoryRepository(
     fun observeRoots(): Flow<List<CategoryEntity>> = categories.observeRoots()
 
     fun observeChildren(id: String): Flow<List<CategoryEntity>> = categories.observeChildren(id)
+
+    /** Flat list for pickers (move target, book sheet categories, search joins). */
+    fun observeAll(): Flow<List<CategoryEntity>> = categories.observeAll()
+
+    /** Direct book counts per category, for the shelf tiles. */
+    fun observeBookCounts(): Flow<List<CategoryBookCount>> = categories.observeBookCounts()
+
+    /** Newest-book-first cover rows per category, for the fanned shelf tile. */
+    fun observeCategoryCovers(): Flow<List<CategoryCoverRow>> = categories.observeCategoryCovers()
+
+    /** All join rows; the Books screen joins category names in memory for search. */
+    fun observeAllMemberships(): Flow<List<BookCategoryEntity>> = categories.observeAllMemberships()
 
     fun observeCategoriesForBook(bookId: String): Flow<List<CategoryEntity>> =
         categories.observeCategoriesForBook(bookId)

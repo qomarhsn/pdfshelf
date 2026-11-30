@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.qomarhsn.pdfshelf.AppContainer
+import com.qomarhsn.pdfshelf.PdfshelfApplication
 import com.qomarhsn.pdfshelf.core.datastore.LibraryViewMode
 import com.qomarhsn.pdfshelf.core.datastore.SettingsRepository
 import com.qomarhsn.pdfshelf.core.database.BookEntity
@@ -262,14 +262,14 @@ class CategoryViewModel(
 
         fun factory(categoryId: String): ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as AppContainer
+                val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as PdfshelfApplication
                 CategoryViewModel(
                     categoryId = categoryId,
-                    library = app.libraryRepository,
-                    categories = app.categoryRepository,
-                    settings = app.settingsRepository,
-                    bookOps = app.bookOperations,
-                    importFactory = { scope -> ImportController(app.addBooks, scope) },
+                    library = app.container.libraryRepository,
+                    categories = app.container.categoryRepository,
+                    settings = app.container.settingsRepository,
+                    bookOps = app.container.bookOperations,
+                    importFactory = { scope -> ImportController(app.container.addBooks, scope) },
                 )
             }
         }

@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -115,10 +116,18 @@ fun CategoryScreen(
 
     val summary = importState.summary
     val summaryMessage = summary?.message()
+    val addAnywayLabel = stringResource(R.string.import_add_anyway)
     LaunchedEffect(summary) {
         if (summary == null) return@LaunchedEffect
-        snackbar.showSnackbar(summaryMessage.orEmpty())
-        viewModel.summaryShown()
+        val shown = snackbar.showSnackbar(
+            message = summaryMessage.orEmpty(),
+            actionLabel = if (summary.duplicates > 0) addAnywayLabel else null,
+        )
+        if (summary.duplicates > 0 && shown == SnackbarResult.ActionPerformed) {
+            viewModel.addDuplicatesAnyway()
+        } else {
+            viewModel.summaryShown()
+        }
     }
 
     LaunchedEffect(moveMessage) {

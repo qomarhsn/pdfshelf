@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -217,13 +218,20 @@ private fun percentLabel(fraction: Float): String =
 /**
  * The signature detail of the shelf system (see .plan/UX.md direction): up to three
  * covers fanned like paperbacks, newest on top. Empty shelves show a quiet book glyph.
+ * The fan box fixes the height; covers derive their width from it so any tile width
+ * stays inside the box.
  */
 @Composable
 fun FannedCovers(covers: List<String>, modifier: Modifier = Modifier) {
     val shown = covers.take(3)
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         if (shown.isEmpty()) {
-            CoverImage(coverPath = null, modifier = Modifier.fillMaxWidth().aspectRatio(1.4f))
+            CoverImage(
+                coverPath = null,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .aspectRatio(0.75f),
+            )
         } else {
             // Draw oldest first so the newest cover overlaps on top.
             shown.asReversed().forEachIndexed { drawnIndex, path ->
@@ -231,7 +239,7 @@ fun FannedCovers(covers: List<String>, modifier: Modifier = Modifier) {
                 CoverImage(
                     coverPath = path,
                     modifier = Modifier
-                        .fillMaxWidth(0.62f)
+                        .fillMaxHeight()
                         .aspectRatio(0.72f)
                         .graphicsLayer {
                             rotationZ = slot * 7f

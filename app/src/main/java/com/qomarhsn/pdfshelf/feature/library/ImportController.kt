@@ -14,11 +14,11 @@ data class ImportSummary(val added: Int, val duplicates: Int, val failed: Int)
 
 /** Snackbar text, resolved during composition so configuration changes are picked up. */
 @Composable
-fun ImportSummary.message(): String = listOf(
-    pluralStringResource(R.plurals.import_added, added, added),
+fun ImportSummary.message(): String = listOfNotNull(
+    if (added > 0) pluralStringResource(R.plurals.import_added, added, added) else null,
     if (duplicates > 0) pluralStringResource(R.plurals.import_duplicates, duplicates, duplicates) else null,
     if (failed > 0) pluralStringResource(R.plurals.import_failed, failed, failed) else null,
-).filterNotNull().joinToString(" ")
+).joinToString(" ")
 
 data class ImportState(
     val adding: Boolean = false,

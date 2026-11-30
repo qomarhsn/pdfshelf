@@ -211,6 +211,13 @@ interface BookmarkDao {
 
     @Query("SELECT * FROM bookmarks WHERE bookId = :bookId ORDER BY page ASC, createdAt ASC")
     fun observeForBook(bookId: String): Flow<List<BookmarkEntity>>
+
+    /** The bookmark on exactly [page], for the reader's toggle (one per page). */
+    @Query("SELECT * FROM bookmarks WHERE bookId = :bookId AND page = :page LIMIT 1")
+    suspend fun forPage(bookId: String, page: Long): BookmarkEntity?
+
+    @Query("UPDATE bookmarks SET label = :label WHERE id = :id")
+    suspend fun setLabel(id: String, label: String?)
 }
 
 @Dao

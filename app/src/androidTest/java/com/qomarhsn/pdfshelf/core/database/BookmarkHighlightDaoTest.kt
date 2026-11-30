@@ -139,4 +139,27 @@ class BookmarkHighlightDaoTest {
 
         assertEquals(listOf("m2"), bookmarkDao.observeForBook("bk2").first().map { it.id })
     }
+
+    @Test
+    fun forPageFindsOnlyTheBookmarkOnThatPage() = runBlocking {
+        bookDao.insert(book("bk"))
+        bookmarkDao.insert(bookmark("m1", "bk", page = 1))
+        bookmarkDao.insert(bookmark("m2", "bk", page = 2))
+
+        assertEquals("m1", bookmarkDao.forPage("bk", page = 1)?.id)
+        assertEquals(null, bookmarkDao.forPage("bk", page = 3))
+        assertEquals(null, bookmarkDao.forPage("other", page = 1))
+    }
+
+    @Test
+    fun setLabelChangesTheLabelAndCanClearIt() = runBlocking {
+        bookDao.insert(book("bk"))
+        bookmarkDao.insert(bookmark("m1", "bk", page = 1))
+
+        bookmarkDao.setLabel("m1", "Where I stopped")
+        assertEquals("Where I stopped", bookmarkDao.forPage("bk", page = 1)?.label)
+
+        bookmarkDao.setLabel("m1", null)
+        assertEquals(null, bookmarkDao.forPage("bk", page = 1)?.label)
+    }
 }

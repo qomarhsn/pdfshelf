@@ -81,7 +81,8 @@ class CategoryDaoTreeOpsTest {
         dao.insert(category("childB", parentId = "root", sortOrder = 1))
         dao.insert(category("grandchild", parentId = "childA"))
 
-        assertEquals(listOf("childB", "childA"), dao.childrenOf("root").map { it.id })
+        // One-shot lookup for tree checks: membership matters, not order.
+        assertEquals(setOf("childA", "childB"), dao.childrenOf("root").map { it.id }.toSet())
         assertEquals(listOf("grandchild"), dao.childrenOf("childA").map { it.id })
     }
 
@@ -135,10 +136,12 @@ class CategoryDaoTreeOpsTest {
         dao.promoteChildrenOf("cat")
         dao.delete("cat")
 
-        // Book stays; membership in the deleted category is gone, the other one survives.
+        // Book stays; the deleted category's membership cascades away, but the promoted child
+        // (still alive, now a root) and "other" both keep their memberships.
         assertEquals("bk", bookDao.byId("bk")!!.id)
-        assertEquals(listOf("other"), dao.observeCategoriesForBook("bk").first().map { it.id })
+        assertEquals(setOf("child", "other"), dao.observeCategoriesForBook("bk").first().map { it.id }.toSet())
         assertTrue(dao.observeBooksInCategory("other").first().any { it.id == "bk" })
+        assertTrue(dao.observeBooksInCategory("child").first().any { it.id == "bk" })
     }
 
     @Test

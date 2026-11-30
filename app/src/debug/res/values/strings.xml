@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spike_title" translatable="false">Pdfium spike</string>
+    <string name="spike_heading" translatable="false">PdfiumAndroidKt engine spike (debug only)</string>
+    <string name="spike_pick" translatable="false">Pick a PDF (SAF)</string>
+    <string name="spike_run_fixtures" translatable="false">Run fixtures from app files dir</string>
+    <string name="spike_password_label" translatable="false">Password</string>
+    <string name="spike_query_label" translatable="false">Search query</string>
+    <string name="spike_retry" translatable="false">Retry with password</string>
+    <string name="spike_report_heading" translatable="false">Report</string>
+    <string name="spike_render_heading" translatable="false">Page 1 render</string>
+    <string name="spike_running" translatable="false">Running…</string>
+    <string name="spike_idle" translatable="false">Pick a PDF or run the fixtures.</string>
+</resources>

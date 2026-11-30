@@ -57,9 +57,5 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
-    // M0 engine spike (debug-only source set); removed with the spike.
-    debugImplementation(libs.pdfium.android.kt)
-    debugImplementation(libs.kotlinx.coroutines.android)
-
     testImplementation(libs.junit)
 }

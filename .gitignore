@@ -1,0 +1,22 @@
+# Gradle / build output
+.gradle/
+build/
+*/build/
+.kotlin/
+
+# Local machine configuration and SDK location (set ANDROID_HOME instead)
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Keystores and secrets: never in the repo. Release signing is read from ~/.gradle/gradle.properties.
+*.jks
+*.keystore
+keystore.properties
+
+# OS
+.DS_Store
+Thumbs.db

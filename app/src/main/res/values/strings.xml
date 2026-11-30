@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">PDFshelf</string>
+
+    <!-- Navigation destinations -->
+    <string name="nav_library">Library</string>
+    <string name="nav_books">Books</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Empty states (M3 replaces the placeholder bodies with real lists) -->
+    <string name="library_empty">No books on this shelf yet. Add PDFs to start your library.</string>
+    <string name="books_empty">Books you add appear here.</string>
 </resources>

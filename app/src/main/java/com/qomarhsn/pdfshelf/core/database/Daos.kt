@@ -1,0 +1,161 @@
+package com.qomarhsn.pdfshelf.core.database
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface BookDao {
+
+    @Insert
+    suspend fun insert(book: BookEntity)
+
+    @Update
+    suspend fun update(book: BookEntity)
+
+    @Query("DELETE FROM books WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("SELECT * FROM books WHERE id = :id")
+    suspend fun byId(id: String): BookEntity?
+
+    @Query("SELECT * FROM books ORDER BY addedAt DESC")
+    fun observeAll(): Flow<List<BookEntity>>
+
+    @Query("SELECT * FROM books WHERE isFavorite = 1 ORDER BY lastOpenedAt DESC")
+    fun observeFavorites(): Flow<List<BookEntity>>
+
+    @Query(
+        "SELECT * FROM books WHERE lastOpenedAt IS NOT NULL " +
+            "ORDER BY lastOpenedAt DESC LIMIT :limit",
+    )
+    fun observeRecentlyOpened(limit: Int): Flow<List<BookEntity>>
+
+    @Query("UPDATE books SET lastPage = :page, lastOffset = :offset WHERE id = :id")
+    suspend fun setReadingPosition(id: String, page: Int, offset: Float)
+
+    @Query("UPDATE books SET lastOpenedAt = :at WHERE id = :id")
+    suspend fun touchOpened(id: String, at: Long)
+
+    @Query("UPDATE books SET isMissing = :missing WHERE id = :id")
+    suspend fun setMissing(id: String, missing: Boolean)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM books WHERE fingerprint = :fingerprint)")
+    suspend fun existsWithFingerprint(fingerprint: String): Boolean
+}
+
+@Dao
+interface CategoryDao {
+
+    @Insert
+    suspend fun insert(category: CategoryEntity)
+
+    @Update
+    suspend fun update(category: CategoryEntity)
+
+    @Query("DELETE FROM categories WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("SELECT * FROM categories WHERE id = :id")
+    suspend fun byId(id: String): CategoryEntity?
+
+    @Query("SELECT * FROM categories WHERE parentId IS NULL ORDER BY sortOrder, name COLLATE NOCASE")
+    fun observeRoots(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories WHERE parentId = :parentId ORDER BY sortOrder, name COLLATE NOCASE")
+    fun observeChildren(parentId: String): Flow<List<CategoryEntity>>
+
+    @Query("UPDATE categories SET name = :name WHERE id = :id")
+    suspend fun rename(id: String, name: String)
+
+    @Query("UPDATE categories SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun setSortOrder(id: String, sortOrder: Int)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addToCategory(join: BookCategoryEntity)
+
+    @Query("DELETE FROM book_category WHERE bookId = :bookId AND categoryId = :categoryId")
+    suspend fun removeFromCategory(bookId: String, categoryId: String)
+
+    @Query(
+        "SELECT categories.* FROM categories " +
+            "JOIN book_category ON categories.id = book_category.categoryId " +
+            "WHERE book_category.bookId = :bookId ORDER BY categories.name COLLATE NOCASE",
+    )
+    fun observeCategoriesForBook(bookId: String): Flow<List<CategoryEntity>>
+
+    @Query(
+        "SELECT books.* FROM books " +
+            "JOIN book_category ON books.id = book_category.bookId " +
+            "WHERE book_category.categoryId = :categoryId ORDER BY books.addedAt DESC",
+    )
+    fun observeBooksInCategory(categoryId: String): Flow<List<BookEntity>>
+
+    @Query("SELECT COUNT(*) FROM book_category WHERE categoryId = :categoryId")
+    suspend fun countBooksIn(categoryId: String): Int
+}
+
+@Dao
+interface TagDao {
+
+    /** IGNORE with the NOCASE unique index: -1 means "already tagged with this name". */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(tag: TagEntity): Long
+
+    @Query("DELETE FROM tags WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("SELECT * FROM tags WHERE name = :name COLLATE NOCASE LIMIT 1")
+    suspend fun byName(name: String): TagEntity?
+
+    @Query("SELECT * FROM tags ORDER BY name COLLATE NOCASE")
+    fun observeAll(): Flow<List<TagEntity>>
+
+    @Query("UPDATE tags SET name = :name WHERE id = :id")
+    suspend fun rename(id: String, name: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addToBook(join: BookTagEntity)
+
+    @Query("DELETE FROM book_tag WHERE bookId = :bookId AND tagId = :tagId")
+    suspend fun removeFromBook(bookId: String, tagId: String)
+
+    @Query(
+        "SELECT tags.* FROM tags " +
+            "JOIN book_tag ON tags.id = book_tag.tagId " +
+            "WHERE book_tag.bookId = :bookId ORDER BY tags.name COLLATE NOCASE",
+    )
+    fun observeTagsForBook(bookId: String): Flow<List<TagEntity>>
+}
+
+@Dao
+interface BookmarkDao {
+
+    @Insert
+    suspend fun insert(bookmark: BookmarkEntity)
+
+    @Query("DELETE FROM bookmarks WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("SELECT * FROM bookmarks WHERE bookId = :bookId ORDER BY page ASC, createdAt ASC")
+    fun observeForBook(bookId: String): Flow<List<BookmarkEntity>>
+}
+
+@Dao
+interface HighlightDao {
+
+    @Insert
+    suspend fun insert(highlight: HighlightEntity)
+
+    @Update
+    suspend fun update(highlight: HighlightEntity)
+
+    @Query("DELETE FROM highlights WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("SELECT * FROM highlights WHERE bookId = :bookId ORDER BY page ASC, createdAt ASC")
+    fun observeForBook(bookId: String): Flow<List<HighlightEntity>>
+}

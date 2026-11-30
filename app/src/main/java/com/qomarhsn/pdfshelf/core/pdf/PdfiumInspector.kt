@@ -1,0 +1,83 @@
+package com.qomarhsn.pdfshelf.core.pdf
+
+import android.content.ContentResolver
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import io.legere.pdfiumandroid.api.PdfPasswordException
+import io.legere.pdfiumandroid.suspend.PdfDocumentKt
+import io.legere.pdfiumandroid.suspend.PdfiumCoreKt
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+
+/**
+ * PdfiumAndroidKt implementation of [PdfInspector], per the M0 verdict (.plan/STATE.md).
+ * All native calls are serialized on one single-thread dispatcher (see .plan/ARCHITECTURE.md, PdfEngine).
+ */
+class PdfiumInspector(
+    private val resolver: ContentResolver,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : PdfInspector {
+
+    // One thread for every pdfium call, shared by import and (later) the reader engine.
+    private val dispatcher: CoroutineDispatcher = ioDispatcher.limitedParallelism(1)
+    private val core = PdfiumCoreKt(dispatcher)
+
+    override suspend fun inspect(uri: Uri): PdfInspection = withContext(dispatcher) {
+        val pfd = open(uri) ?: return@withContext PdfInspection.Unreadable
+        val doc = try {
+            core.newDocument(pfd, null)
+        } catch (_: PdfPasswordException) {
+            pfd.close()
+            return@withContext PdfInspection.PasswordProtected
+        } catch (_: IOException) {
+            pfd.close()
+            return@withContext PdfInspection.Unreadable
+        }
+        doc.use { document ->
+            // The document owns and closes the pfd from here on (M0 spike finding).
+            PdfInspection.Ok(
+                pageCount = document.getPageCount(),
+                metaTitle = document.getDocumentMeta().title?.takeIf { it.isNotBlank() },
+            )
+        }
+    }
+
+    override suspend fun renderCover(uri: Uri, targetWidthPx: Int): Bitmap? = withContext(dispatcher) {
+        val pfd = open(uri) ?: return@withContext null
+        val doc = try {
+            core.newDocument(pfd, null)
+        } catch (_: PdfPasswordException) {
+            pfd.close()
+            return@withContext null
+        } catch (_: IOException) {
+            pfd.close()
+            return@withContext null
+        }
+        doc.use { document ->
+            val page = document.openPage(0) ?: return@withContext null
+            page.use { p ->
+                // Width in points at 72 dpi drives the scale; then ask pdfium for the pixel size.
+                val widthPt = p.getPageWidthPoint()
+                if (widthPt <= 0) return@withContext null
+                val dpi = (72f * targetWidthPx / widthPt).coerceAtLeast(1f)
+                val width = p.getPageWidth(dpi.toInt())
+                val height = p.getPageHeight(dpi.toInt())
+                if (width <= 0 || height <= 0) return@withContext null
+                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                    p.renderPageBitmap(it, 0, 0, width, height)
+                }
+            }
+        }
+    }
+
+    private fun open(uri: Uri): ParcelFileDescriptor? = try {
+        resolver.openFileDescriptor(uri, "r")
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IOException) {
+        null
+    }
+}

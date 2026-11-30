@@ -17,20 +17,22 @@ data class SafFileMeta(val displayName: String?, val sizeBytes: Long?)
 /**
  * Everything the library needs from the Storage Access Framework, behind one narrow port so the
  * import pipeline and missing detection stay unit-testable (see .plan/ARCHITECTURE.md, SAF).
+ * URIs are the strings stored on [com.qomarhsn.pdfshelf.core.database.BookEntity]; parsing
+ * happens inside the Android-only implementation.
  */
 interface SafGateway {
 
     /** Take a persistable read grant so a picked URI keeps working across reboots. */
-    fun persistPermission(uri: Uri)
+    fun persistPermission(uri: String)
 
     /** Provider row metadata, null when the URI no longer resolves. */
-    suspend fun fileMeta(uri: Uri): SafFileMeta?
+    suspend fun fileMeta(uri: String): SafFileMeta?
 
     /** Cheap missing-file probe: can the file still be opened for reading? */
-    suspend fun isReadable(uri: Uri): Boolean
+    suspend fun isReadable(uri: String): Boolean
 
     /** First [maxBytes] of the file (fewer when the file is shorter). */
-    suspend fun readPrefix(uri: Uri, maxBytes: Int): ByteArray?
+    suspend fun readPrefix(uri: String, maxBytes: Int): ByteArray?
 }
 
 /** ContentResolver-backed implementation. All I/O runs on [ioDispatcher]. */
@@ -39,19 +41,19 @@ class SafClient(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : SafGateway {
 
-    override fun persistPermission(uri: Uri) {
+    override fun persistPermission(uri: String) {
         try {
-            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            resolver.takePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (_: SecurityException) {
             // The provider refused (e.g. a non-persistable grant); the book still imports,
             // but missing detection may flag it later.
         }
     }
 
-    override suspend fun fileMeta(uri: Uri): SafFileMeta? = withContext(ioDispatcher) {
+    override suspend fun fileMeta(uri: String): SafFileMeta? = withContext(ioDispatcher) {
         try {
             resolver.query(
-                uri,
+                Uri.parse(uri),
                 arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
                 null,
                 null,
@@ -72,9 +74,9 @@ class SafClient(
         }
     }
 
-    override suspend fun isReadable(uri: Uri): Boolean = withContext(ioDispatcher) {
+    override suspend fun isReadable(uri: String): Boolean = withContext(ioDispatcher) {
         try {
-            resolver.openFileDescriptor(uri, "r")?.close()
+            resolver.openFileDescriptor(Uri.parse(uri), "r")?.close()
             true
         } catch (_: SecurityException) {
             false
@@ -83,9 +85,9 @@ class SafClient(
         }
     }
 
-    override suspend fun readPrefix(uri: Uri, maxBytes: Int): ByteArray? = withContext(ioDispatcher) {
+    override suspend fun readPrefix(uri: String, maxBytes: Int): ByteArray? = withContext(ioDispatcher) {
         val pfd = try {
-            resolver.openFileDescriptor(uri, "r")
+            resolver.openFileDescriptor(Uri.parse(uri), "r")
         } catch (_: SecurityException) {
             null
         } catch (_: IOException) {
@@ -111,12 +113,16 @@ class SafClient(
 }
 
 /** Computes the architecture fingerprint (`size + SHA-256 of the first 64 KB`) over SAF. */
+fun interface Fingerprinter {
+    /** Null when the file is unreadable or the provider does not report a size. */
+    suspend fun fingerprint(uri: String): String?
+}
+
 class SafFingerprinter(
     private val gateway: SafGateway,
     private val prefixBytes: Int = Fingerprint.PREFIX_BYTES,
-) {
-    /** Null when the file is unreadable or the provider does not report a size. */
-    suspend fun fingerprint(uri: Uri): String? {
+) : Fingerprinter {
+    override suspend fun fingerprint(uri: String): String? {
         val prefix = gateway.readPrefix(uri, prefixBytes) ?: return null
         val size = gateway.fileMeta(uri)?.sizeBytes ?: return null
         return Fingerprint.of(size, prefix)

@@ -30,7 +30,7 @@ class PdfiumInspectorTest {
         }
     }
 
-    private fun uriOf(file: File) = android.net.Uri.fromFile(file)
+    private fun uriOf(file: File) = android.net.Uri.fromFile(file).toString()
 
     @Test
     fun inspectReturnsPageCountAndMetaTitle() = runBlocking {

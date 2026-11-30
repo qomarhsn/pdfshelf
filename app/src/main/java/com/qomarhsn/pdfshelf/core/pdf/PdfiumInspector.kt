@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import io.legere.pdfiumandroid.api.PdfPasswordException
-import io.legere.pdfiumandroid.suspend.PdfDocumentKt
 import io.legere.pdfiumandroid.suspend.PdfiumCoreKt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +24,7 @@ class PdfiumInspector(
     private val dispatcher: CoroutineDispatcher = ioDispatcher.limitedParallelism(1)
     private val core = PdfiumCoreKt(dispatcher)
 
-    override suspend fun inspect(uri: Uri): PdfInspection = withContext(dispatcher) {
+    override suspend fun inspect(uri: String): PdfInspection = withContext(dispatcher) {
         val pfd = open(uri) ?: return@withContext PdfInspection.Unreadable
         val doc = try {
             core.newDocument(pfd, null)
@@ -45,7 +44,7 @@ class PdfiumInspector(
         }
     }
 
-    override suspend fun renderCover(uri: Uri, targetWidthPx: Int): Bitmap? = withContext(dispatcher) {
+    override suspend fun renderCover(uri: String, targetWidthPx: Int): Bitmap? = withContext(dispatcher) {
         val pfd = open(uri) ?: return@withContext null
         val doc = try {
             core.newDocument(pfd, null)
@@ -73,8 +72,8 @@ class PdfiumInspector(
         }
     }
 
-    private fun open(uri: Uri): ParcelFileDescriptor? = try {
-        resolver.openFileDescriptor(uri, "r")
+    private fun open(uri: String): ParcelFileDescriptor? = try {
+        resolver.openFileDescriptor(Uri.parse(uri), "r")
     } catch (_: SecurityException) {
         null
     } catch (_: IOException) {

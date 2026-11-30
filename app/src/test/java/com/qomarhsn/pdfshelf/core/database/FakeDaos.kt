@@ -1,0 +1,232 @@
+package com.qomarhsn.pdfshelf.core.database
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+
+/**
+ * In-memory DAO fakes for JVM unit tests of repositories and use cases.
+ * Query reactivity is covered by the on-device Room tests; these fakes snapshot at call time.
+ */
+class FakeDb {
+    val books = LinkedHashMap<String, BookEntity>()
+    val categories = LinkedHashMap<String, CategoryEntity>()
+    val tags = LinkedHashMap<String, TagEntity>()
+    val bookCategories = LinkedHashSet<BookCategoryEntity>()
+    val bookTags = LinkedHashSet<BookTagEntity>()
+
+    fun newBook(
+        id: String,
+        uri: String = "content://example/$id.pdf",
+        fingerprint: String = "fp-$id",
+        title: String = "Title $id",
+        isFavorite: Boolean = false,
+        isMissing: Boolean = false,
+        pageCount: Int = 42,
+    ) = BookEntity(
+        id = id,
+        uri = uri,
+        treeUri = null,
+        displayName = "$id.pdf",
+        title = title,
+        pageCount = pageCount,
+        sizeBytes = 1_234L,
+        fingerprint = fingerprint,
+        coverPath = null,
+        addedAt = 1_000L,
+        lastOpenedAt = null,
+        lastPage = 0,
+        lastOffset = 0f,
+        readingMode = null,
+        isFavorite = isFavorite,
+        isMissing = isMissing,
+        isEncrypted = false,
+    )
+
+    fun newCategory(id: String, name: String = "Category $id", parentId: String? = null, sortOrder: Int = 0) =
+        CategoryEntity(
+            id = id,
+            name = name,
+            parentId = parentId,
+            sortOrder = sortOrder,
+            colorArgb = null,
+            icon = null,
+            createdAt = 1_000L,
+        )
+
+    fun newTag(id: String, name: String) = TagEntity(id = id, name = name)
+}
+
+class FakeBookDao(private val db: FakeDb) : BookDao {
+    override suspend fun insert(book: BookEntity) {
+        db.books[book.id] = book
+    }
+
+    override suspend fun update(book: BookEntity) {
+        require(db.books.containsKey(book.id)) { "unknown book ${book.id}" }
+        db.books[book.id] = book
+    }
+
+    override suspend fun delete(id: String) {
+        db.books.remove(id)
+        db.bookCategories.removeAll { it.bookId == id }
+        db.bookTags.removeAll { it.bookId == id }
+    }
+
+    override suspend fun byId(id: String): BookEntity? = db.books[id]
+
+    override fun observeById(id: String): Flow<BookEntity?> = flowOf(db.books[id])
+
+    override suspend fun allBooks(): List<BookEntity> = db.books.values.toList()
+
+    override suspend fun byUri(uri: String): BookEntity? = db.books.values.firstOrNull { it.uri == uri }
+
+    override suspend fun byFingerprint(fingerprint: String): BookEntity? =
+        db.books.values.firstOrNull { it.fingerprint == fingerprint }
+
+    override fun observeAll(): Flow<List<BookEntity>> =
+        flowOf(db.books.values.sortedByDescending { it.addedAt })
+
+    override fun observeFavorites(): Flow<List<BookEntity>> = flowOf(
+        db.books.values.filter { it.isFavorite }.sortedByDescending { it.lastOpenedAt ?: Long.MIN_VALUE },
+    )
+
+    override fun observeRecentlyOpened(limit: Int): Flow<List<BookEntity>> = flowOf(
+        db.books.values.filter { it.lastOpenedAt != null }.sortedByDescending { it.lastOpenedAt }.take(limit),
+    )
+
+    override suspend fun setReadingPosition(id: String, page: Int, offset: Float) {
+        db.books[id] = db.books.getValue(id).copy(lastPage = page, lastOffset = offset)
+    }
+
+    override suspend fun touchOpened(id: String, at: Long) {
+        db.books[id] = db.books.getValue(id).copy(lastOpenedAt = at)
+    }
+
+    override suspend fun setMissing(id: String, missing: Boolean) {
+        db.books[id] = db.books.getValue(id).copy(isMissing = missing)
+    }
+
+    override suspend fun setFavorite(id: String, favorite: Boolean) {
+        db.books[id] = db.books.getValue(id).copy(isFavorite = favorite)
+    }
+
+    override suspend fun setTitle(id: String, title: String) {
+        db.books[id] = db.books.getValue(id).copy(title = title)
+    }
+
+    override suspend fun existsWithFingerprint(fingerprint: String): Boolean =
+        db.books.values.any { it.fingerprint == fingerprint }
+}
+
+class FakeCategoryDao(private val db: FakeDb) : CategoryDao {
+    override suspend fun insert(category: CategoryEntity) {
+        db.categories[category.id] = category
+    }
+
+    override suspend fun update(category: CategoryEntity) {
+        require(db.categories.containsKey(category.id)) { "unknown category ${category.id}" }
+        db.categories[category.id] = category
+    }
+
+    override suspend fun delete(id: String) {
+        db.categories.remove(id)
+        db.bookCategories.removeAll { it.categoryId == id }
+    }
+
+    override suspend fun byId(id: String): CategoryEntity? = db.categories[id]
+
+    override fun observeRoots(): Flow<List<CategoryEntity>> = flowOf(
+        db.categories.values.filter { it.parentId == null }
+            .sortedWith(compareBy({ it.sortOrder }, { it.name.lowercase() })),
+    )
+
+    override fun observeChildren(parentId: String): Flow<List<CategoryEntity>> = flowOf(
+        db.categories.values.filter { it.parentId == parentId }
+            .sortedWith(compareBy({ it.sortOrder }, { it.name.lowercase() })),
+    )
+
+    override suspend fun all(): List<CategoryEntity> = db.categories.values.toList()
+
+    override suspend fun childrenOf(parentId: String): List<CategoryEntity> =
+        db.categories.values.filter { it.parentId == parentId }
+
+    override suspend fun maxSiblingSortOrder(parentId: String?): Int =
+        db.categories.values.filter { it.parentId == parentId }.maxOfOrNull { it.sortOrder } ?: -1
+
+    override suspend fun promoteChildrenOf(id: String) {
+        val parent = db.categories[id]?.parentId
+        db.categories.values
+            .filter { it.parentId == id }
+            .forEach { db.categories[it.id] = it.copy(parentId = parent) }
+    }
+
+    override suspend fun rename(id: String, name: String) {
+        db.categories[id] = db.categories.getValue(id).copy(name = name)
+    }
+
+    override suspend fun setSortOrder(id: String, sortOrder: Int) {
+        db.categories[id] = db.categories.getValue(id).copy(sortOrder = sortOrder)
+    }
+
+    override suspend fun addToCategory(join: BookCategoryEntity) {
+        db.bookCategories += join
+    }
+
+    override suspend fun removeFromCategory(bookId: String, categoryId: String) {
+        db.bookCategories.remove(BookCategoryEntity(bookId, categoryId))
+    }
+
+    override fun observeCategoriesForBook(bookId: String): Flow<List<CategoryEntity>> = flowOf(
+        db.bookCategories.filter { it.bookId == bookId }
+            .mapNotNull { db.categories[it.categoryId] }
+            .sortedBy { it.name.lowercase() },
+    )
+
+    override fun observeBooksInCategory(categoryId: String): Flow<List<BookEntity>> = flowOf(
+        db.bookCategories.filter { it.categoryId == categoryId }
+            .mapNotNull { db.books[it.bookId] }
+            .sortedByDescending { it.addedAt },
+    )
+
+    override suspend fun countBooksIn(categoryId: String): Int =
+        db.bookCategories.count { it.categoryId == categoryId }
+}
+
+class FakeTagDao(private val db: FakeDb) : TagDao {
+    override suspend fun insert(tag: TagEntity): Long {
+        // Mirrors the NOCASE unique index: IGNORE on a case-insensitive duplicate returns -1.
+        if (db.tags.values.any { it.name.equals(tag.name, ignoreCase = true) }) return -1L
+        db.tags[tag.id] = tag
+        return 1L
+    }
+
+    override suspend fun delete(id: String) {
+        db.tags.remove(id)
+        db.bookTags.removeAll { it.tagId == id }
+    }
+
+    override suspend fun byName(name: String): TagEntity? =
+        db.tags.values.firstOrNull { it.name.equals(name, ignoreCase = true) }
+
+    override fun observeAll(): Flow<List<TagEntity>> = flowOf(
+        db.tags.values.sortedBy { it.name.lowercase() },
+    )
+
+    override suspend fun rename(id: String, name: String) {
+        db.tags[id] = db.tags.getValue(id).copy(name = name)
+    }
+
+    override suspend fun addToBook(join: BookTagEntity) {
+        db.bookTags += join
+    }
+
+    override suspend fun removeFromBook(bookId: String, tagId: String) {
+        db.bookTags.remove(BookTagEntity(bookId, tagId))
+    }
+
+    override fun observeTagsForBook(bookId: String): Flow<List<TagEntity>> = flowOf(
+        db.bookTags.filter { it.bookId == bookId }
+            .mapNotNull { db.tags[it.tagId] }
+            .sortedBy { it.name.lowercase() },
+    )
+}

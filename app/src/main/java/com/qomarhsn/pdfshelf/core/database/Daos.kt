@@ -22,6 +22,18 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE id = :id")
     suspend fun byId(id: String): BookEntity?
 
+    @Query("SELECT * FROM books WHERE id = :id")
+    fun observeById(id: String): Flow<BookEntity?>
+
+    @Query("SELECT * FROM books")
+    suspend fun allBooks(): List<BookEntity>
+
+    @Query("SELECT * FROM books WHERE uri = :uri LIMIT 1")
+    suspend fun byUri(uri: String): BookEntity?
+
+    @Query("SELECT * FROM books WHERE fingerprint = :fingerprint LIMIT 1")
+    suspend fun byFingerprint(fingerprint: String): BookEntity?
+
     @Query("SELECT * FROM books ORDER BY addedAt DESC")
     fun observeAll(): Flow<List<BookEntity>>
 
@@ -42,6 +54,12 @@ interface BookDao {
 
     @Query("UPDATE books SET isMissing = :missing WHERE id = :id")
     suspend fun setMissing(id: String, missing: Boolean)
+
+    @Query("UPDATE books SET isFavorite = :favorite WHERE id = :id")
+    suspend fun setFavorite(id: String, favorite: Boolean)
+
+    @Query("UPDATE books SET title = :title WHERE id = :id")
+    suspend fun setTitle(id: String, title: String)
 
     @Query("SELECT EXISTS(SELECT 1 FROM books WHERE fingerprint = :fingerprint)")
     suspend fun existsWithFingerprint(fingerprint: String): Boolean
@@ -67,6 +85,26 @@ interface CategoryDao {
 
     @Query("SELECT * FROM categories WHERE parentId = :parentId ORDER BY sortOrder, name COLLATE NOCASE")
     fun observeChildren(parentId: String): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories")
+    suspend fun all(): List<CategoryEntity>
+
+    @Query("SELECT * FROM categories WHERE parentId = :parentId")
+    suspend fun childrenOf(parentId: String): List<CategoryEntity>
+
+    /** `-1` when the parent has no children yet, so the first created sibling gets sortOrder 0. */
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM categories WHERE parentId IS :parentId")
+    suspend fun maxSiblingSortOrder(parentId: String?): Int
+
+    /**
+     * Delete semantics from PRD F1: the children of the deleted category move up one level,
+     * adopting its parent (roots promote their children to roots). Run before [delete].
+     */
+    @Query(
+        "UPDATE categories SET parentId = (SELECT parentId FROM categories WHERE id = :id) " +
+            "WHERE parentId = :id",
+    )
+    suspend fun promoteChildrenOf(id: String)
 
     @Query("UPDATE categories SET name = :name WHERE id = :id")
     suspend fun rename(id: String, name: String)

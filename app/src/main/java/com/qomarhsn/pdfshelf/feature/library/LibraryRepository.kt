@@ -71,6 +71,9 @@ class LibraryRepository(
 
     suspend fun setMissing(id: String, missing: Boolean) = books.setMissing(id, missing)
 
+    /** Writes back a whole row, used when a book moves to a new file URI (PRD F3 relink). */
+    suspend fun update(book: BookEntity) = books.update(book)
+
     // ---- Membership --------------------------------------------------------
 
     /** A book can sit on several shelves (PRD F3). */

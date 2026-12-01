@@ -9,13 +9,19 @@ import com.qomarhsn.pdfshelf.core.pdf.FileCoverStore
 import com.qomarhsn.pdfshelf.core.pdf.PdfEngine
 import com.qomarhsn.pdfshelf.core.pdf.PdfiumInspector
 import com.qomarhsn.pdfshelf.core.pdf.PdfiumEngine
+import com.qomarhsn.pdfshelf.core.saf.ContentResolverDocumentIo
+import com.qomarhsn.pdfshelf.core.saf.ResolverDocumentTree
 import com.qomarhsn.pdfshelf.core.saf.SafClient
+import com.qomarhsn.pdfshelf.core.saf.SafDocumentIo
 import com.qomarhsn.pdfshelf.core.saf.SafFingerprinter
+import com.qomarhsn.pdfshelf.feature.backup.BackupRepository
 import com.qomarhsn.pdfshelf.feature.category.CategoryRepository
 import com.qomarhsn.pdfshelf.feature.library.AddBooksUseCase
 import com.qomarhsn.pdfshelf.feature.library.BookOperations
+import com.qomarhsn.pdfshelf.feature.library.FolderScanUseCase
 import com.qomarhsn.pdfshelf.feature.library.LibraryRepository
 import com.qomarhsn.pdfshelf.feature.library.MissingScanner
+import com.qomarhsn.pdfshelf.feature.library.RelinkUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -64,6 +70,45 @@ class AppContainer(context: Context) {
     }
 
     val missingScanner: MissingScanner by lazy { MissingScanner(safClient, libraryRepository) }
+
+    val folderScan: FolderScanUseCase by lazy {
+        FolderScanUseCase(
+            tree = ResolverDocumentTree(appContext.contentResolver),
+            addBooks = addBooks,
+            shelves = categoryRepository,
+        )
+    }
+
+    // ---- M6: backup, scan, relink --------------------------------------------
+
+    /** Whole-file SAF reads and writes, used only by the backup file (PRD F10). */
+    val documentIo: SafDocumentIo by lazy { ContentResolverDocumentIo(appContext.contentResolver) }
+
+    val relinkUseCase: RelinkUseCase by lazy {
+        RelinkUseCase(
+            saf = safClient,
+            fingerprinter = fingerprinter,
+            pdf = pdfInspector,
+            library = libraryRepository,
+            covers = coverStore,
+        )
+    }
+
+    val backupRepository: BackupRepository by lazy {
+        val db = database
+        BackupRepository(
+            books = db.bookDao(),
+            categories = db.categoryDao(),
+            tags = db.tagDao(),
+            bookmarks = db.bookmarkDao(),
+            highlights = db.highlightDao(),
+            settings = settingsRepository,
+            saf = safClient,
+            inspector = pdfInspector,
+            covers = coverStore,
+            inTransaction = { block -> db.withTransaction { block() } },
+        )
+    }
 
     // ---- M4: reader ----------------------------------------------------------
 

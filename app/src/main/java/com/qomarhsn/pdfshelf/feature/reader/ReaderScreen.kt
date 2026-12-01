@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -78,6 +80,7 @@ import com.qomarhsn.pdfshelf.R
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
 import com.qomarhsn.pdfshelf.core.pdf.NightFilter
 import com.qomarhsn.pdfshelf.core.ui.ErrorState
+import com.qomarhsn.pdfshelf.feature.library.message
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -105,6 +108,17 @@ fun ReaderScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val copiedMessage = stringResource(R.string.reader_selection_copied)
+    val pickRelink = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.relink(uri.toString())
+    }
+    val relinkNotice = state.relinkNotice
+    if (relinkNotice != null) {
+        val relinkMessage = relinkNotice.message()
+        LaunchedEffect(relinkNotice) {
+            snackbar.showSnackbar(relinkMessage)
+            viewModel.relinkNoticeShown()
+        }
+    }
     // The page area starts below the search field, so a hit jump is never hidden by it.
     var searchHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -238,6 +252,8 @@ fun ReaderScreen(
                     message = stringResource(R.string.reader_missing),
                     actionLabel = stringResource(R.string.action_retry),
                     onAction = viewModel::retryOpen,
+                    secondaryLabel = stringResource(R.string.book_action_relink),
+                    onSecondary = { pickRelink.launch(arrayOf("application/pdf")) },
                 )
             }
             ReaderPhase.CORRUPT -> Box(Modifier.fillMaxSize().padding(top = 96.dp)) {

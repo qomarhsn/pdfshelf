@@ -3,6 +3,7 @@ package com.qomarhsn.pdfshelf.feature.reader
 import androidx.compose.runtime.Immutable
 import com.qomarhsn.pdfshelf.core.database.BookmarkEntity
 import com.qomarhsn.pdfshelf.core.database.HighlightEntity
+import com.qomarhsn.pdfshelf.feature.library.RelinkNotice
 import com.qomarhsn.pdfshelf.core.database.HighlightRects
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
 import com.qomarhsn.pdfshelf.core.pdf.PageRect
@@ -89,6 +90,8 @@ data class ReaderUiState(
     val selection: TextSelection? = null,
     val search: SearchState = SearchState(),
     val wrongPassword: Boolean = false,
+    /** Outcome of the last relink attempt, shown once as a snackbar (PRD F3). */
+    val relinkNotice: RelinkNotice? = null,
 ) {
     val currentPage: Int get() = position.page
 

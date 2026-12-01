@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.qomarhsn.pdfshelf.R
+import com.qomarhsn.pdfshelf.feature.library.RelinkSnackbarEffect
 import com.qomarhsn.pdfshelf.core.datastore.BooksFilters
 import com.qomarhsn.pdfshelf.core.datastore.LibrarySort
 import com.qomarhsn.pdfshelf.core.datastore.LibraryViewMode
@@ -87,6 +88,7 @@ fun BooksScreen(
     val viewModel: BooksViewModel = viewModel(factory = BooksViewModel.Factory)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
+    val relinkState by viewModel.relinkState.collectAsStateWithLifecycle()
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
 
     val pickPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -96,6 +98,8 @@ fun BooksScreen(
     val summary = importState.summary
     val summaryMessage = summary?.message()
     val addAnywayLabel = stringResource(R.string.import_add_anyway)
+    RelinkSnackbarEffect(relinkState, snackbar, viewModel::relinkNoticeShown)
+
     LaunchedEffect(summary) {
         if (summary == null) return@LaunchedEffect
         val shown = snackbar.showSnackbar(
@@ -290,6 +294,8 @@ fun BooksScreen(
             onToggleFavorite = { viewModel.toggleFavorite(book) },
             onRename = { viewModel.rename(book.id, it) },
             onRemove = { viewModel.remove(book.id) },
+            onRelink = { viewModel.relink(book.id, it) },
+            relinkBusy = relinkState.busy,
         )
     }
 }

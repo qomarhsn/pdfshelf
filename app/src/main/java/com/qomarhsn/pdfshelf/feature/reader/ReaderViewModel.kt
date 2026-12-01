@@ -16,6 +16,10 @@ import com.qomarhsn.pdfshelf.core.pdf.PdfSession
 import com.qomarhsn.pdfshelf.core.pdf.SearchHit
 import com.qomarhsn.pdfshelf.feature.library.AddBooksUseCase
 import com.qomarhsn.pdfshelf.feature.library.AddResult
+import com.qomarhsn.pdfshelf.feature.library.RelinkFailure
+import com.qomarhsn.pdfshelf.feature.library.RelinkNotice
+import com.qomarhsn.pdfshelf.feature.library.RelinkResult
+import com.qomarhsn.pdfshelf.feature.library.RelinkUseCase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -45,6 +49,7 @@ class ReaderViewModel(
     private val settings: SettingsRepository,
     private val addBooks: AddBooksUseCase?,
     private val appScope: CoroutineScope,
+    private val relinkUseCase: RelinkUseCase? = null,
     private val rendererFactory: RendererFactory = RendererFactory.Default,
     private val saveDebounceMs: Long = SAVE_DEBOUNCE_MS,
 ) : ViewModel() {
@@ -67,6 +72,42 @@ class ReaderViewModel(
     private var lastPassword: String? = null
     private var trueBlackSeeded = false
     private var searchJob: Job? = null
+
+    /** Reattach a missing book to a picked file and open it again (PRD F3). */
+    fun relink(uri: String) {
+        val bookId = currentBookId.value ?: return
+        val useCase = relinkUseCase ?: return
+        viewModelScope.launch {
+            val result = try {
+                useCase.relink(bookId, uri)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                RelinkResult.Rejected(RelinkFailure.UNREADABLE_FILE)
+            }
+            when (result) {
+                RelinkResult.Relinked -> {
+                    _state.update { it.copy(relinkNotice = RelinkNotice.RELINKED) }
+                    openJob?.cancel()
+                    openJob = viewModelScope.launch { load(password = null) }
+                }
+                is RelinkResult.Rejected -> _state.update {
+                    it.copy(
+                        relinkNotice = when (result.reason) {
+                            RelinkFailure.UNREADABLE_FILE -> RelinkNotice.UNREADABLE_FILE
+                            RelinkFailure.DIFFERENT_FILE -> RelinkNotice.DIFFERENT_FILE
+                            RelinkFailure.ALREADY_IN_LIBRARY -> RelinkNotice.ALREADY_IN_LIBRARY
+                            RelinkFailure.BOOK_MISSING -> RelinkNotice.BOOK_MISSING
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    fun relinkNoticeShown() {
+        _state.update { it.copy(relinkNotice = null) }
+    }
 
     init {
         openJob = viewModelScope.launch { load(password = null) }
@@ -534,6 +575,7 @@ class ReaderViewModel(
                     settings = container.settingsRepository,
                     addBooks = container.addBooks,
                     appScope = container.applicationScope,
+                    relinkUseCase = container.relinkUseCase,
                 )
             }
         }

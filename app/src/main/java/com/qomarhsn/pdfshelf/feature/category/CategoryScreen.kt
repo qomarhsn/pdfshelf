@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.qomarhsn.pdfshelf.R
+import com.qomarhsn.pdfshelf.feature.library.RelinkSnackbarEffect
 import com.qomarhsn.pdfshelf.core.datastore.LibraryViewMode
 import com.qomarhsn.pdfshelf.core.database.CategoryEntity
 import com.qomarhsn.pdfshelf.core.ui.ConfirmDialog
@@ -96,6 +97,7 @@ fun CategoryScreen(
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
+    val relinkState by viewModel.relinkState.collectAsStateWithLifecycle()
     val moveMessage by viewModel.moveMessage.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val moveRejectedLabel = stringResource(R.string.shelf_move_rejected)
@@ -118,6 +120,8 @@ fun CategoryScreen(
     val summary = importState.summary
     val summaryMessage = summary?.message()
     val addAnywayLabel = stringResource(R.string.import_add_anyway)
+    RelinkSnackbarEffect(relinkState, snackbar, viewModel::relinkNoticeShown)
+
     LaunchedEffect(summary) {
         if (summary == null) return@LaunchedEffect
         val shown = snackbar.showSnackbar(
@@ -364,6 +368,8 @@ fun CategoryScreen(
             onToggleFavorite = { viewModel.toggleFavorite(book) },
             onRename = { viewModel.rename(book.id, it) },
             onRemove = { viewModel.remove(book.id) },
+            onRelink = { viewModel.relink(book.id, it) },
+            relinkBusy = relinkState.busy,
         )
     }
 }

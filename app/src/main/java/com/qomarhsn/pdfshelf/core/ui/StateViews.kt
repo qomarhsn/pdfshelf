@@ -2,12 +2,14 @@ package com.qomarhsn.pdfshelf.core.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +65,8 @@ fun ErrorState(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -77,9 +81,18 @@ fun ErrorState(
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Start,
         )
-        if (actionLabel != null && onAction != null) {
-            Button(onClick = onAction) {
-                Text(actionLabel)
+        if ((actionLabel != null && onAction != null) || (secondaryLabel != null && onSecondary != null)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (actionLabel != null && onAction != null) {
+                    Button(onClick = onAction) {
+                        Text(actionLabel)
+                    }
+                }
+                if (secondaryLabel != null && onSecondary != null) {
+                    TextButton(onClick = onSecondary) {
+                        Text(secondaryLabel)
+                    }
+                }
             }
         }
     }

@@ -70,6 +70,8 @@ class LibraryViewModel(
     private val categories: CategoryRepository,
     private val settings: SettingsRepository,
     private val bookOps: BookOperations,
+    folderScan: FolderScanUseCase,
+    relinkUseCase: RelinkUseCase,
     importFactory: (CoroutineScope) -> ImportController,
 ) : ViewModel() {
 
@@ -79,6 +81,16 @@ class LibraryViewModel(
 
     /** Import progress + snackbar summary, observed next to [state]. */
     val importState: StateFlow<ImportState> = imports.state
+
+    private val scans = ScanController(folderScan, viewModelScope)
+
+    /** Folder scan preview, progress and summary (PRD F11). */
+    val scanState: StateFlow<ScanState> = scans.state
+
+    private val relinks = RelinkController(relinkUseCase, viewModelScope)
+
+    /** Relink attempts from the book sheet (PRD F3). */
+    val relinkState: StateFlow<RelinkState> = relinks.state
 
     val state: StateFlow<LibraryUiState> = retry.flatMapLatest {
         val books = combine(
@@ -156,6 +168,24 @@ class LibraryViewModel(
 
     fun summaryShown() = imports.summaryShown()
 
+    // ---- Folder scan (PRD F11) ----------------------------------------------
+
+    fun scanFolder(treeUri: String, fallbackName: String) = scans.picked(treeUri, fallbackName)
+
+    fun startScan(perFolderShelves: Boolean, skipKnown: Boolean) = scans.start(perFolderShelves, skipKnown)
+
+    fun cancelScan() = scans.cancel()
+
+    fun dismissScanPreview() = scans.dismissPreview()
+
+    fun scanFailureShown() = scans.dismissFailure()
+
+    fun scanSummaryShown() = scans.summaryShown()
+
+    fun relink(bookId: String, uri: String) = relinks.relink(bookId, uri)
+
+    fun relinkNoticeShown() = relinks.noticeShown()
+
     // ---- Categories (PRD F1) ------------------------------------------------
 
     fun createCategory(name: String, parentId: String?) {
@@ -204,6 +234,8 @@ class LibraryViewModel(
                     categories = app.container.categoryRepository,
                     settings = app.container.settingsRepository,
                     bookOps = app.container.bookOperations,
+                    folderScan = app.container.folderScan,
+                    relinkUseCase = app.container.relinkUseCase,
                     importFactory = { scope -> ImportController(app.container.addBooks, scope) },
                 )
             }

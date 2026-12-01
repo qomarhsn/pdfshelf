@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.UploadFile
@@ -83,10 +84,17 @@ fun LibraryScreen(
     val viewModel: LibraryViewModel = viewModel(factory = LibraryViewModel.Factory)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
+    val scanState by viewModel.scanState.collectAsStateWithLifecycle()
+    val relinkState by viewModel.relinkState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val scanFallbackName = stringResource(R.string.scan_default_shelf)
 
     val pickPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) viewModel.addPdfs(uris.map { it.toString() }, categoryId = null)
+    }
+
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) viewModel.scanFolder(uri.toString(), scanFallbackName)
     }
 
     var fabMenuOpen by remember { mutableStateOf(false) }
@@ -106,6 +114,15 @@ fun LibraryScreen(
         } else {
             viewModel.summaryShown()
         }
+    }
+
+    RelinkSnackbarEffect(relinkState, snackbar, viewModel::relinkNoticeShown)
+
+    val scanCancelledMessage = stringResource(R.string.scan_cancelled)
+    LaunchedEffect(scanState.wasCancelled) {
+        if (!scanState.wasCancelled) return@LaunchedEffect
+        snackbar.showSnackbar(scanCancelledMessage)
+        viewModel.scanSummaryShown()
     }
 
     Scaffold(
@@ -167,6 +184,14 @@ fun LibraryScreen(
                             pickPdfs.launch(arrayOf("application/pdf"))
                         },
                     )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.fab_scan_folder)) },
+                        leadingIcon = { Icon(Icons.Outlined.FolderOpen, contentDescription = null) },
+                        onClick = {
+                            fabMenuOpen = false
+                            pickFolder.launch(null)
+                        },
+                    )
                 }
             }
         },
@@ -203,6 +228,16 @@ fun LibraryScreen(
         }
     }
 
+    ScanFlow(
+        state = scanState,
+        fallbackName = scanFallbackName,
+        onStart = viewModel::startScan,
+        onCancel = viewModel::cancelScan,
+        onDismissPreview = viewModel::dismissScanPreview,
+        onSummaryShown = viewModel::scanSummaryShown,
+        onFailureShown = viewModel::scanFailureShown,
+    )
+
     if (showNewShelfDialog) {
         TextInputDialog(
             title = stringResource(R.string.shelf_create_title),
@@ -232,6 +267,8 @@ fun LibraryScreen(
             onToggleFavorite = { viewModel.toggleFavorite(book) },
             onRename = { viewModel.rename(book.id, it) },
             onRemove = { viewModel.remove(book.id) },
+            onRelink = { viewModel.relink(book.id, it) },
+            relinkBusy = relinkState.busy,
         )
     }
 }

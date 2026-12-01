@@ -18,6 +18,9 @@ import com.qomarhsn.pdfshelf.feature.library.BookOperations
 import com.qomarhsn.pdfshelf.feature.library.ImportController
 import com.qomarhsn.pdfshelf.feature.library.ImportState
 import com.qomarhsn.pdfshelf.feature.library.LibraryRepository
+import com.qomarhsn.pdfshelf.feature.library.RelinkController
+import com.qomarhsn.pdfshelf.feature.library.RelinkState
+import com.qomarhsn.pdfshelf.feature.library.RelinkUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -65,6 +68,7 @@ class BooksViewModel(
     private val categories: CategoryRepository,
     private val settings: SettingsRepository,
     private val bookOps: BookOperations,
+    relinkUseCase: RelinkUseCase,
     importFactory: (CoroutineScope) -> ImportController,
 ) : ViewModel() {
 
@@ -73,6 +77,11 @@ class BooksViewModel(
     private val imports = importFactory(viewModelScope)
 
     val importState: StateFlow<ImportState> = imports.state
+
+    private val relinks = RelinkController(relinkUseCase, viewModelScope)
+
+    /** Relink attempts from the book sheet (PRD F3). */
+    val relinkState: StateFlow<RelinkState> = relinks.state
 
     val state: StateFlow<BooksUiState> = retry.flatMapLatest {
         val relations = combine(
@@ -155,6 +164,10 @@ class BooksViewModel(
     fun addDuplicatesAnyway() = imports.addDuplicatesAnyway()
 
     fun summaryShown() = imports.summaryShown()
+
+    fun relink(bookId: String, uri: String) = relinks.relink(bookId, uri)
+
+    fun relinkNoticeShown() = relinks.noticeShown()
 
     // ---- Search, sort, filters (PRD F4; choice remembered) --------------------
 
@@ -261,6 +274,7 @@ class BooksViewModel(
                     categories = app.container.categoryRepository,
                     settings = app.container.settingsRepository,
                     bookOps = app.container.bookOperations,
+                    relinkUseCase = app.container.relinkUseCase,
                     importFactory = { scope -> ImportController(app.container.addBooks, scope) },
                 )
             }

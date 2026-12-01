@@ -1,5 +1,7 @@
 package com.qomarhsn.pdfshelf.feature.library
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Checkbox
@@ -49,8 +52,7 @@ import com.qomarhsn.pdfshelf.feature.category.CategoryTree
 
 /**
  * Book sheet (PRD F3, UX screen 4): shelves multi-select, tags with autocomplete,
- * favorite, rename, remove. Relink arrives with the M6 relink flow; a missing book
- * shows the muted badge line only.
+ * favorite, rename, remove, and relink for a book whose file went missing.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -67,11 +69,16 @@ fun BookSheet(
     onToggleFavorite: () -> Unit,
     onRename: (title: String) -> Unit,
     onRemove: () -> Unit,
+    onRelink: (uri: String) -> Unit,
+    relinkBusy: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var showRename by remember { mutableStateOf(false) }
     var showRemove by remember { mutableStateOf(false) }
     var tagInput by remember { mutableStateOf("") }
+    val pickRelink = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onRelink(uri.toString())
+    }
 
     val categoryRows = remember(allCategories) { CategoryTree.orderedWithDepth(allCategories) }
     val bookTags = remember(allTags, bookTagIds) { allTags.filter { it.id in bookTagIds } }
@@ -131,6 +138,14 @@ fun BookSheet(
                 tint = if (book.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 onClick = onToggleFavorite,
             )
+            if (book.isMissing) {
+                SheetActionRow(
+                    icon = Icons.Outlined.Link,
+                    label = stringResource(R.string.book_action_relink),
+                    enabled = !relinkBusy,
+                    onClick = { pickRelink.launch(arrayOf("application/pdf")) },
+                )
+            }
             SheetActionRow(
                 icon = Icons.Outlined.Edit,
                 label = stringResource(R.string.book_action_rename),
@@ -242,17 +257,19 @@ private fun SheetActionRow(
     label: String,
     onClick: () -> Unit,
     tint: Color = MaterialTheme.colorScheme.onSurface,
+    enabled: Boolean = true,
 ) {
+    val color = if (enabled) tint else tint.copy(alpha = 0.38f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 12.dp, horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = tint)
-        Text(text = label, style = MaterialTheme.typography.bodyLarge, color = tint)
+        Icon(imageVector = icon, contentDescription = null, tint = color)
+        Text(text = label, style = MaterialTheme.typography.bodyLarge, color = color)
     }
 }
 

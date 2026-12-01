@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.FileInputStream
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 
 /** Display name and size as reported by the document provider. */
 data class SafFileMeta(val displayName: String?, val sizeBytes: Long?)
@@ -35,6 +36,28 @@ interface SafGateway {
     suspend fun readPrefix(uri: String, maxBytes: Int): ByteArray?
 }
 
+/**
+ * Runs one SAF/ContentResolver call and returns [fallback] when the provider fails for any
+ * non-fatal reason. Providers throw far more than the documented SecurityException/IOException
+ * for content that is gone: a document that was deleted between scan and probe crashes the
+ * tree-containment resolution with IllegalArgumentException —
+ * "Failed to determine if primary:.../x.pdf is child of primary:...: FileNotFoundException:
+ * Missing file" — observed on device (M6). Since every SAF call here is a probe of "can I
+ * still read this?", such a failure means unreadable, not a crash. Coroutine cancellation
+ * and fatal VM errors (OutOfMemoryError, LinkageError, ...) still propagate.
+ */
+internal inline fun <T> safProbe(fallback: T, block: () -> T): T = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: VirtualMachineError) {
+    throw e
+} catch (e: LinkageError) {
+    throw e
+} catch (_: Throwable) {
+    fallback
+}
+
 /** ContentResolver-backed implementation. All I/O runs on [ioDispatcher]. */
 class SafClient(
     private val resolver: ContentResolver,
@@ -51,7 +74,7 @@ class SafClient(
     }
 
     override suspend fun fileMeta(uri: String): SafFileMeta? = withContext(ioDispatcher) {
-        try {
+        safProbe(fallback = null) {
             resolver.query(
                 Uri.parse(uri),
                 arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
@@ -59,7 +82,7 @@ class SafClient(
                 null,
                 null,
             )?.use { cursor ->
-                if (!cursor.moveToFirst()) return@use null
+                if (!cursor.moveToFirst()) return@safProbe null
                 val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
                 SafFileMeta(
@@ -67,32 +90,19 @@ class SafClient(
                     sizeBytes = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else null,
                 )
             }
-        } catch (_: SecurityException) {
-            null
-        } catch (_: IOException) {
-            null
         }
     }
 
     override suspend fun isReadable(uri: String): Boolean = withContext(ioDispatcher) {
-        try {
+        safProbe(fallback = false) {
             resolver.openFileDescriptor(Uri.parse(uri), "r")?.close()
             true
-        } catch (_: SecurityException) {
-            false
-        } catch (_: IOException) {
-            false
         }
     }
 
     override suspend fun readPrefix(uri: String, maxBytes: Int): ByteArray? = withContext(ioDispatcher) {
-        val pfd = try {
-            resolver.openFileDescriptor(Uri.parse(uri), "r")
-        } catch (_: SecurityException) {
-            null
-        } catch (_: IOException) {
-            null
-        } ?: return@withContext null
+        val pfd = safProbe(fallback = null) { resolver.openFileDescriptor(Uri.parse(uri), "r") }
+            ?: return@withContext null
         pfd.use { descriptor ->
             try {
                 FileInputStream(descriptor.fileDescriptor).use { input ->

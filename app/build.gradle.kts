@@ -1,8 +1,34 @@
+import com.android.build.api.dsl.ApkSigningConfig
+import com.android.build.api.dsl.ApplicationExtension
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+}
+
+/**
+ * Release signing (ARCHITECTURE, Build and release: keys never live in the repo). With the four
+ * `pdfshelf.*` Gradle properties present (user-level gradle.properties or CI) the release build
+ * is signed with the project key; without them it is signed with the debug key so a local release
+ * build can still be installed for a device check. M9 documents the properties for CI.
+ */
+fun ApplicationExtension.releaseSigning(): ApkSigningConfig {
+    val keystore = providers.gradleProperty("pdfshelf.keystore").orNull
+    val keystorePassword = providers.gradleProperty("pdfshelf.keystore.password").orNull
+    val keyAlias = providers.gradleProperty("pdfshelf.keyAlias").orNull
+    val keyPassword = providers.gradleProperty("pdfshelf.keyPassword").orNull
+    if (keystore == null || keystorePassword == null || keyAlias == null || keyPassword == null) {
+        logger.lifecycle("pdfshelf: no release keystore configured, signing the release build with the debug key")
+        return signingConfigs.getByName("debug")
+    }
+    return signingConfigs.create("release") {
+        storeFile = file(keystore)
+        this.storePassword = keystorePassword
+        this.keyAlias = keyAlias
+        this.keyPassword = keyPassword
+    }
 }
 
 android {
@@ -25,9 +51,19 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 shrinking + resource shrinking (ARCHITECTURE, Build and release). Keep rules
+            // live in proguard-rules.pro; libraries ship their own consumer rules.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = releaseSigning()
         }
+    }
+
+    // F-Droid anti-feature: the encrypted Play "dependencies info" blob stays out of the APK.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     compileOptions {
@@ -57,24 +93,91 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
-// Offline guarantee: the merged manifest must never contain the INTERNET permission.
-val checkNoInternetPermission by tasks.registering {
-    val mergedManifest = layout.buildDirectory.file("intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml")
-    val marker = layout.buildDirectory.file("intermediates/pdfshelf/checks/no-internet.txt")
-    inputs.files(mergedManifest)
+// Offline guarantee (AGENTS.md rule 2, ARCHITECTURE Build and release): every merged manifest
+// must stay free of the INTERNET permission, and no main source may use a networking API. Each
+// check runs on `check` and before its own assemble task, so a regression fails the build.
+// Permissions the app may ever request; anything else means a library started to want more.
+val allowedPermissions = setOf(
+    // AndroidX registers its runtime receivers under this app-private, signature-level name.
+    "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+)
+
+/**
+ * Configures a task that verifies the merged manifest of [variant] once it exists. The check is
+ * inlined in the task action: the configuration cache cannot serialize script-level references.
+ */
+fun Task.verifyManifestPermissions(variant: String) {
+    val capitalized = variant.replaceFirstChar { it.uppercase() }
+    val mergedManifest = layout.buildDirectory.file("intermediates/merged_manifests/$variant/process${capitalized}Manifest/AndroidManifest.xml")
+    val marker = layout.buildDirectory.file("intermediates/pdfshelf/checks/no-permissions-$variant.txt")
+    val allowed = allowedPermissions.toList()
+    inputs.file(mergedManifest)
     outputs.file(marker)
+    dependsOn("process${capitalized}Manifest")
     doLast {
+        val manifest = mergedManifest.get().asFile
         // Strip XML comments first so prose can never trip the match.
-        val text = mergedManifest.get().asFile.readText().replace(Regex("""<!--.*?-->"""), "")
-        if (Regex("""<uses-permission[^>]*android\.permission\.INTERNET""").containsMatchIn(text)) {
+        val text = manifest.readText().replace(Regex("<!--.*?-->"), "")
+        val usesPermission = Regex("<uses-permission[^>]*android:name=\"([^\"]+)\"")
+        val requested = usesPermission.findAll(text).map { match -> match.groupValues[1] }.toList()
+        if ("android.permission.INTERNET" in requested) {
             throw GradleException("Merged manifest contains the INTERNET permission. PDFshelf is offline-only.")
+        }
+        val unexpected = requested.filter { name -> allowed.none { name.endsWith(".$it") } }
+        if (unexpected.isNotEmpty()) {
+            throw GradleException(
+                "Merged manifest requests permissions outside the allowlist ($unexpected). " +
+                    "PDFshelf is offline and SAF-only (AGENTS.md rules 2 and 3).",
+            )
         }
         marker.get().asFile.apply { parentFile.mkdirs() }.writeText("ok\n")
     }
 }
-tasks.matching { it.name == "check" }.configureEach { dependsOn(checkNoInternetPermission) }
+
+val checkNoInternetPermission by tasks.registering { verifyManifestPermissions("debug") }
+val checkNoInternetPermissionRelease by tasks.registering { verifyManifestPermissions("release") }
+tasks.matching { it.name == "check" }.configureEach {
+    dependsOn(checkNoInternetPermission, checkNoInternetPermissionRelease)
+}
 tasks.matching { it.name == "assembleDebug" }.configureEach { dependsOn(checkNoInternetPermission) }
-checkNoInternetPermission { dependsOn("processDebugManifest") }
+tasks.matching { it.name == "assembleRelease" }.configureEach { dependsOn(checkNoInternetPermissionRelease) }
+
+val checkNoNetworkCode by tasks.registering {
+    val sources = fileTree("src/main") { include("**/*.kt", "**/*.java", "**/*.xml") }
+    val marker = layout.buildDirectory.file("intermediates/pdfshelf/checks/no-network-code.txt")
+    inputs.files(sources)
+    outputs.file(marker)
+    doLast {
+        val forbidden = listOf(
+            Regex("""\bjava\.net\.""") to "the java.net package",
+            Regex("""\bjavax\.net\.""") to "the javax.net package",
+            Regex("""\bandroid\.webkit\.WebView\b""") to "WebView",
+            Regex("""\b(okhttp3|retrofit2|com\.android\.volley|io\.ktor)\b""") to "a networking library",
+            Regex("""android\.permission\.(INTERNET|ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE)""") to "a network permission",
+            Regex("""\b(HttpURLConnection|URLConnection|ServerSocket|SSLSocketFactory|openConnection\()""") to "a URL or socket API",
+        )
+        val offenders = sources.files
+            .sortedBy { it.path }
+            .flatMap { file ->
+                file.readLines().withIndex()
+                    .filter { line -> forbidden.any { (pattern, _) -> pattern.containsMatchIn(line.value) } }
+                    .map { (index, line) ->
+                        val what = forbidden.first { (pattern, _) -> pattern.containsMatchIn(line) }.second
+                        "${file.path}:${index + 1} uses $what"
+                    }
+            }
+        if (offenders.isNotEmpty()) {
+            throw GradleException(
+                "Networking API found in main sources. PDFshelf is offline-only (AGENTS.md rule 2):\n  " +
+                    offenders.joinToString("\n  "),
+            )
+        }
+        marker.get().asFile.apply { parentFile.mkdirs() }.writeText("ok\n")
+    }
+}
+tasks.matching { it.name == "check" }.configureEach { dependsOn(checkNoNetworkCode) }
+tasks.matching { it.name.startsWith("assemble") && it.name.endsWith("Debug") }.configureEach { dependsOn(checkNoNetworkCode) }
+tasks.matching { it.name.startsWith("assemble") && it.name.endsWith("Release") }.configureEach { dependsOn(checkNoNetworkCode) }
 
 dependencies {
     implementation(libs.androidx.core.ktx)
@@ -102,6 +205,12 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.pdfium.android.kt)
+
+    // PdfiumAndroidKt pulls Guava 33.6.0 (CVE-2026-102554, Java-deserialization OOM, not
+    // reachable from this app but fixed for free); force the patched line instead.
+    constraints {
+        implementation(libs.guava)
+    }
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

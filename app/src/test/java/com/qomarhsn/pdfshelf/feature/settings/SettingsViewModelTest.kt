@@ -1,6 +1,7 @@
 package com.qomarhsn.pdfshelf.feature.settings
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.lifecycle.ViewModelStore
 import com.qomarhsn.pdfshelf.core.datastore.LibraryViewMode
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
 import com.qomarhsn.pdfshelf.core.datastore.SettingsRepository
@@ -36,6 +37,7 @@ class SettingsViewModelTest {
 
     private lateinit var dispatcher: TestDispatcher
     private lateinit var repository: SettingsRepository
+    private lateinit var store: ViewModelStore
 
     @Before
     fun setUp() {
@@ -46,10 +48,13 @@ class SettingsViewModelTest {
                 produceFile = { File(tmp.newFolder(), "test.preferences_pb") },
             ),
         )
+        store = ViewModelStore()
     }
 
     @After
     fun tearDown() {
+        // Cancel the ViewModel's scope while the test Main dispatcher still exists.
+        store.clear()
         Dispatchers.resetMain()
     }
 
@@ -62,6 +67,7 @@ class SettingsViewModelTest {
     @Test
     fun `choosing a theme persists it`() = runTest(dispatcher) {
         val viewModel = SettingsViewModel(repository)
+        store.put(viewModel, viewModel)
 
         viewModel.setThemeMode(ThemeMode.DARK)
 
@@ -71,6 +77,7 @@ class SettingsViewModelTest {
     @Test
     fun `toggles persist`() = runTest(dispatcher) {
         val viewModel = SettingsViewModel(repository)
+        store.put(viewModel, viewModel)
 
         viewModel.setAmoled(true)
         viewModel.setDynamicColor(false)
@@ -85,6 +92,7 @@ class SettingsViewModelTest {
     @Test
     fun `reading and library defaults persist`() = runTest(dispatcher) {
         val viewModel = SettingsViewModel(repository)
+        store.put(viewModel, viewModel)
 
         viewModel.setDefaultReadingMode(ReadingMode.PAGED)
         viewModel.setLibraryViewMode(LibraryViewMode.LIST)

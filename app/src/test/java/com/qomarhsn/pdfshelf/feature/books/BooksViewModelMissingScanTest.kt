@@ -2,6 +2,8 @@ package com.qomarhsn.pdfshelf.feature.books
 
 import android.graphics.Bitmap
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
 import com.qomarhsn.pdfshelf.core.database.FakeBookDao
 import com.qomarhsn.pdfshelf.core.database.FakeCategoryDao
 import com.qomarhsn.pdfshelf.core.database.FakeDb
@@ -72,16 +74,22 @@ class BooksViewModelMissingScanTest {
 
     private lateinit var dispatcher: TestDispatcher
     private lateinit var db: FakeDb
+    private lateinit var store: ViewModelStore
 
     @Before
     fun setUp() {
         dispatcher = StandardTestDispatcher()
         Dispatchers.setMain(dispatcher)
         db = FakeDb()
+        store = ViewModelStore()
     }
 
     @After
     fun tearDown() {
+        // Clear first so the ViewModel's scope (and its collectors) are cancelled while
+        // the test Main dispatcher still exists; a collector resuming after resetMain
+        // throws on the missing dispatcher and poisons the next runTest in the suite.
+        store.clear()
         Dispatchers.resetMain()
     }
 
@@ -111,6 +119,7 @@ class BooksViewModelMissingScanTest {
         db.books["w2"] = db.newBook("w2")
 
         val viewModel = viewModelWithEveryFileVanished()
+        store.put(viewModel, viewModel)
         advanceUntilIdle()
 
         // The scan ran to completion inside the ViewModel scope: both books are flagged.

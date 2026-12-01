@@ -449,6 +449,43 @@ class ReaderViewModelTest {
         assertEquals(listOf("pdf" to false, "pdf" to true), session.searches)
     }
 
+    /**
+     * M8: a one-letter query over a huge document must not collect millions of hits (each one a
+     * rect list copied into every state snapshot). The search stops at MAX_SEARCH_HITS and the bar
+     * says so.
+     */
+    @Test
+    fun `search stops at the hit cap and reports truncation`() = runTest(dispatcher) {
+        book("b1")
+        val session = FakePdfSession(searchHits = List(ReaderViewModel.MAX_SEARCH_HITS + 7_000) { hit(it % 12) })
+        engine.outcomes += OpenOutcome.Opened(session)
+        val vm = viewModel("b1")
+        vm.awaitPhase(ReaderPhase.READY)
+        vm.jumpConsumed()
+        vm.openSearch()
+        vm.setSearchQuery("e")
+
+        val state = vm.awaitState { !it.search.running }
+        assertEquals(ReaderViewModel.MAX_SEARCH_HITS, state.search.count)
+        assertTrue(state.search.truncated)
+        // The collector let go right after the cap: takeWhile pulls the probe past the cap (and
+        // the one after it) before it stops, never the remaining 7,000 hits of the flow.
+        assertTrue("pulled ${session.collectedHits}", session.collectedHits in (ReaderViewModel.MAX_SEARCH_HITS + 1L)..(ReaderViewModel.MAX_SEARCH_HITS + 2L))
+    }
+
+    @Test
+    fun `a search inside the cap is not marked truncated`() = runTest(dispatcher) {
+        book("b1")
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession(searchHits = listOf(hit(1), hit(4))))
+        val vm = viewModel("b1")
+        vm.awaitPhase(ReaderPhase.READY)
+        vm.openSearch()
+        vm.setSearchQuery("pdf")
+        val state = vm.awaitState { !it.search.running }
+        assertEquals(2, state.search.count)
+        assertFalse(state.search.truncated)
+    }
+
     @Test
     fun `selecting text closes the search field`() = runTest(dispatcher) {
         book("b1")

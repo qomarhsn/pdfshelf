@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -390,29 +392,46 @@ class ReaderViewModel(
      * Streams the document's matches, appending them as they arrive. The first match on or
      * after the current page is shown right away; if the document has none after it, the first
      * match wraps into view when the search ends.
+     *
+     * M8: at most [MAX_SEARCH_HITS] matches are kept. A one-letter query over a 5,000-page
+     * document otherwise collects millions of hits, each with its rect list, and every state
+     * snapshot copies the whole list; the search now stops at the cap and reports
+     * [SearchState.truncated]. State is pushed in batches so 5,000 hits do not mean 5,000
+     * recompositions in a quarter of a second.
      */
     private suspend fun runSearch(query: String, matchCase: Boolean) {
         val open = session ?: return
         val startedOn = _state.value.currentPage
-        val hits = mutableListOf<SearchHit>()
+        val hits = ArrayList<SearchHit>()
         var jumped = false
+        var truncated = false
+        var reported = 0
         try {
-            open.search(query, matchCase).collect { hit ->
-                hits += hit
-                val snapshot = hits.toList()
-                var current = _state.value.search.current
-                if (!jumped && hit.page >= startedOn) {
-                    jumped = true
-                    current = snapshot.lastIndex
+            // Index MAX_SEARCH_HITS is the probe past the cap: it is seen, not kept.
+            open.search(query, matchCase)
+                .withIndex()
+                .takeWhile { (index, _) -> index <= MAX_SEARCH_HITS }
+                .collect { (index, hit) ->
+                    if (index == MAX_SEARCH_HITS) {
+                        truncated = true
+                        return@collect
+                    }
+                    hits += hit
+                    val justJumped = !jumped && hit.page >= startedOn
+                    val current = if (justJumped) hits.lastIndex else _state.value.search.current
+                    jumped = jumped || justJumped
+                    val batchFull = hits.size - reported >= SEARCH_REPORT_BATCH
+                    if (batchFull || justJumped) {
+                        reported = hits.size
+                        val kept = hits.toList()
+                        _state.update { it.copy(search = it.search.copy(hits = kept, current = current)) }
+                    }
+                    if (justJumped) jumpToHit(hit)
                 }
-                _state.update { it.copy(search = it.search.copy(hits = snapshot, current = current)) }
-                if (!jumped) return@collect
-                if (_state.value.search.current == snapshot.lastIndex) jumpToHit(hit)
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } finally {
-            _state.update { it.copy(search = it.search.copy(running = false)) }
+            _state.update {
+                it.copy(search = it.search.copy(hits = hits.toList(), running = false, truncated = truncated))
+            }
         }
         if (!jumped && hits.isNotEmpty()) {
             _state.update { it.copy(search = it.search.copy(current = 0)) }
@@ -553,6 +572,12 @@ class ReaderViewModel(
     companion object {
         const val SAVE_DEBOUNCE_MS = 1_000L
         const val SEARCH_DEBOUNCE_MS = 250L
+
+        /** Matches kept per search; the search stops here and the bar reports the truncation. */
+        const val MAX_SEARCH_HITS = 5_000
+
+        /** Hits between two state pushes while a search streams in. */
+        const val SEARCH_REPORT_BATCH = 50
 
         /** How much of the page stays above a jump target so the hit is not glued to the top. */
         private const val HIT_TOP_PADDING = 0.1f

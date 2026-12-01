@@ -54,6 +54,8 @@ data class SearchState(
     val hits: List<SearchHit> = emptyList(),
     val current: Int = -1,
     val running: Boolean = false,
+    /** The document has more matches than the reader keeps (M8); the bar says "first N". */
+    val truncated: Boolean = false,
 ) {
     val count: Int get() = hits.size
     val currentHit: SearchHit? get() = hits.getOrNull(current)

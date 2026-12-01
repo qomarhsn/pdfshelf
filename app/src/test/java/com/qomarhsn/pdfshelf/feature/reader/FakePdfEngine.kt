@@ -13,6 +13,7 @@ import com.qomarhsn.pdfshelf.core.pdf.SearchHit
 import com.qomarhsn.pdfshelf.feature.library.TestBitmaps
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.flow
 
 /**
  * Scripted engine for JVM tests: every open() pops the next outcome and records the password;
@@ -57,9 +58,15 @@ class FakePdfSession(
 
     override suspend fun outline(): List<PdfOutlineEntry> = outlineEntries
 
+    /** Hits the collector actually took: proves the reader stops at its cap instead of draining the flow. */
+    var collectedHits: Long = 0
+        private set
+
     override fun search(query: String, matchCase: Boolean): Flow<SearchHit> {
         searches += query to matchCase
-        return searchHits.asFlow()
+        return flow {
+            searchHits.forEach { collectedHits++; emit(it) }
+        }
     }
 
     override suspend fun text(index: Int): String = pageTexts.getOrNull(index).orEmpty()

@@ -100,7 +100,7 @@ fun ReaderSearchBar(
                     count == 0 && !search.running -> stringResource(R.string.reader_search_none)
                     count == 0 -> ""
                     search.running -> pluralStringResource(R.plurals.reader_search_found, count, count)
-                    search.truncated -> stringResource(R.string.reader_search_truncated, search.current + 1, count)
+                    search.truncated -> pluralStringResource(R.plurals.reader_search_truncated, count, search.current + 1, count)
                     else -> stringResource(R.string.reader_search_count, search.current + 1, count)
                 }
                 Text(

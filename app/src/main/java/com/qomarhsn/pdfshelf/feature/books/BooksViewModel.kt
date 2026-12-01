@@ -18,6 +18,7 @@ import com.qomarhsn.pdfshelf.feature.library.BookOperations
 import com.qomarhsn.pdfshelf.feature.library.ImportController
 import com.qomarhsn.pdfshelf.feature.library.ImportState
 import com.qomarhsn.pdfshelf.feature.library.LibraryRepository
+import com.qomarhsn.pdfshelf.feature.library.MissingScanner
 import com.qomarhsn.pdfshelf.feature.library.RelinkController
 import com.qomarhsn.pdfshelf.feature.library.RelinkState
 import com.qomarhsn.pdfshelf.feature.library.RelinkUseCase
@@ -70,7 +71,16 @@ class BooksViewModel(
     private val bookOps: BookOperations,
     relinkUseCase: RelinkUseCase,
     importFactory: (CoroutineScope) -> ImportController,
+    private val missingScanner: MissingScanner? = null,
 ) : ViewModel() {
+
+    init {
+        // Refresh the Missing badge once per process while the screen that shows it is open
+        // (PRD F3): files can disappear while the app was not running.
+        if (missingScanner != null) {
+            viewModelScope.launch { missingScanner.scanAll() }
+        }
+    }
 
     private val retry = MutableStateFlow(0)
     private val transient = MutableStateFlow(BooksTransient())
@@ -276,6 +286,7 @@ class BooksViewModel(
                     bookOps = app.container.bookOperations,
                     relinkUseCase = app.container.relinkUseCase,
                     importFactory = { scope -> ImportController(app.container.addBooks, scope) },
+                    missingScanner = app.container.missingScanner,
                 )
             }
         }

@@ -172,11 +172,11 @@ private fun PagedPage(
     // only, so horizontal swipes still reach the pager.
     val dragHandler: ((Offset) -> Boolean)? = when {
         zoom > 1f -> ({ delta ->
-            pan = clampPan(pan - delta)
+            pan = clampPan(pan + delta)
             true
         })
         maxY > 0 -> ({ delta ->
-            pan = clampPan(pan - Offset(0f, delta.y))
+            pan = clampPan(pan + Offset(0f, delta.y))
             abs(delta.y) >= abs(delta.x)
         })
         else -> null
@@ -189,7 +189,7 @@ private fun PagedPage(
             .readerGestures(
                 onTransform = { centroid, delta, zoomChange ->
                     zoomAround(centroid, ZoomMath.clamp(zoom * zoomChange))
-                    pan = clampPan(pan - delta)
+                    pan = clampPan(pan + delta)
                 },
                 onTap = onTap,
                 onDoubleTap = { tap -> zoomAround(tap, if (zoom > 1f) 1f else ZoomMath.DOUBLE_TAP) },

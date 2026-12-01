@@ -10,9 +10,13 @@ plugins {
 
 /**
  * Release signing (ARCHITECTURE, Build and release: keys never live in the repo). With the four
- * `pdfshelf.*` Gradle properties present (user-level gradle.properties or CI) the release build
- * is signed with the project key; without them it is signed with the debug key so a local release
- * build can still be installed for a device check. M9 documents the properties for CI.
+ * `pdfshelf.*` Gradle properties present (user-level gradle.properties or CI secrets) the release
+ * build is signed with the project key under schemes v2 + v3: minSdk 26 devices verify v2, v3
+ * additionally enables key rotation, and v1 JAR signatures are dead weight at that floor (v4 is
+ * only for incremental installs). Without the properties the build falls back to the debug key
+ * with a loud log line so a local release can still be installed for a device check — a SAFETY
+ * NET only; never ship a debug-signed APK (CI or the user-level gradle.properties supply the
+ * real properties).
  */
 fun ApplicationExtension.releaseSigning(): ApkSigningConfig {
     val keystore = providers.gradleProperty("pdfshelf.keystore").orNull
@@ -28,6 +32,10 @@ fun ApplicationExtension.releaseSigning(): ApkSigningConfig {
         this.storePassword = keystorePassword
         this.keyAlias = keyAlias
         this.keyPassword = keyPassword
+        enableV1Signing = false
+        enableV2Signing = true
+        enableV3Signing = true
+        enableV4Signing = false
     }
 }
 

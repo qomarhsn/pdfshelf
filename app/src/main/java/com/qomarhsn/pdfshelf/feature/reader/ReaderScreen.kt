@@ -188,6 +188,7 @@ fun ReaderScreen(
                 outline = state.outline,
                 bookmarks = state.bookmarks,
                 currentPage = state.currentPage,
+                canBookmark = state.inLibrary,
                 onJump = { page ->
                     viewModel.openSheet(null)
                     viewModel.jumpTo(page)

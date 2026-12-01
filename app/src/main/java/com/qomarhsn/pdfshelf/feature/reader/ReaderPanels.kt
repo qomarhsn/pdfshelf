@@ -65,6 +65,7 @@ fun ContentsSheet(
     outline: List<PdfOutlineEntry>,
     bookmarks: List<BookmarkEntity>,
     currentPage: Int,
+    canBookmark: Boolean,
     onJump: (Int) -> Unit,
     onEditLabel: (BookmarkEntity) -> Unit,
     onDismiss: () -> Unit,
@@ -95,7 +96,7 @@ fun ContentsSheet(
             }
             when (tab) {
                 ContentsTab.CONTENTS -> OutlineList(outline, currentPage, onJump)
-                ContentsTab.BOOKMARKS -> BookmarkList(bookmarks, onJump, onEditLabel)
+                ContentsTab.BOOKMARKS -> BookmarkList(bookmarks, canBookmark, onJump, onEditLabel)
             }
         }
     }
@@ -143,10 +144,17 @@ private fun OutlineList(outline: List<PdfOutlineEntry>, currentPage: Int, onJump
 }
 
 @Composable
-private fun BookmarkList(bookmarks: List<BookmarkEntity>, onJump: (Int) -> Unit, onEditLabel: (BookmarkEntity) -> Unit) {
+private fun BookmarkList(
+    bookmarks: List<BookmarkEntity>,
+    canBookmark: Boolean,
+    onJump: (Int) -> Unit,
+    onEditLabel: (BookmarkEntity) -> Unit,
+) {
     if (bookmarks.isEmpty()) {
         Text(
-            text = stringResource(R.string.reader_bookmarks_empty),
+            text = stringResource(
+                if (canBookmark) R.string.reader_bookmarks_empty else R.string.reader_bookmarks_empty_external,
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),

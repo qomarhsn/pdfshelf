@@ -136,6 +136,7 @@
     <string name="reader_sheet_bookmarks">Bookmarks</string>
     <string name="reader_contents_empty">This PDF has no table of contents.</string>
     <string name="reader_bookmarks_empty">No bookmarks yet. Tap the bookmark icon at the top of a page you want to find again.</string>
+    <string name="reader_bookmarks_empty_external">Add this PDF to your library to keep bookmarks in it.</string>
     <string name="reader_bookmark_page">Page %1$d</string>
     <string name="reader_bookmark_label_title">Bookmark label</string>
     <string name="reader_bookmark_label_field">Label</string>

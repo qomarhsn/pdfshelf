@@ -1,5 +1,7 @@
 package com.qomarhsn.pdfshelf.feature.reader
 
+import androidx.compose.ui.unit.IntSize
+import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
 import kotlin.math.roundToInt
 
 /** Saved reading position (PRD F5): a zero-based page plus the scrolled fraction of that page. */
@@ -35,6 +37,20 @@ object ReaderGeometry {
     /** Scroll offset (pixels) that puts [position] back, given the item's laid-out height. */
     fun scrollOffsetPx(position: ReaderPosition, itemHeightPx: Int): Int =
         if (itemHeightPx <= 0) 0 else (position.offset * itemHeightPx).roundToInt()
+
+    /**
+     * On-screen size of [page]: fit width fills the viewport width; fit page scales until the
+     * whole page is inside the viewport. Zoom multiplies either. Items in the continuous list
+     * are exactly this tall, so saved offsets are fractions of it.
+     */
+    fun displaySize(page: PdfPageSize, viewportWidth: Int, viewportHeight: Int, fit: PageFit, zoom: Float): IntSize {
+        val aspect = page.aspectRatio
+        val width = when (fit) {
+            PageFit.WIDTH -> viewportWidth * zoom
+            PageFit.PAGE -> minOf(viewportWidth.toFloat(), viewportHeight * aspect) * zoom
+        }
+        return IntSize(width.roundToInt(), (width / aspect).roundToInt())
+    }
 }
 
 /** Zoom range and anchoring math for the pinch/double-tap container. */
@@ -65,9 +81,12 @@ object ZoomMath {
     }
 
     /**
-     * Scroll offset inside the anchor item after a zoom: the anchor point keeps its viewport
-     * y. Never negative (an anchor near the item top may drift a little instead).
+     * Scroll offset inside the anchor item after a zoom. Items are laid out at base size and
+     * shown scaled by the zoom, so the anchor point is a fixed number of layout pixels into
+     * its item; the screen row it must stay on is [anchorViewportY] screen pixels, which is
+     * anchorViewportY / zoom layout pixels. Never negative (an anchor near the item top may
+     * drift a little instead).
      */
-    fun anchoredItemOffset(anchorWithinItemPx: Int, anchorViewportY: Int, from: Float, to: Float): Int =
-        (anchorWithinItemPx * (to / from) - anchorViewportY).roundToInt().coerceAtLeast(0)
+    fun anchoredItemOffset(anchorWithinItemPx: Int, anchorViewportY: Int, to: Float): Int =
+        (anchorWithinItemPx - anchorViewportY / to).roundToInt().coerceAtLeast(0)
 }

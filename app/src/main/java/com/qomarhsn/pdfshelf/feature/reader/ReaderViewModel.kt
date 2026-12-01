@@ -226,16 +226,12 @@ class ReaderViewModel(
 
     // ---- Display (PRD F5) ----------------------------------------------------------
 
-    fun setZoom(zoom: Float) {
-        val clamped = ZoomMath.clamp(zoom)
-        _state.update {
-            if (it.mode == ReadingMode.PAGED) {
-                it.copy(pageZoom = it.pageZoom + (it.currentPage to clamped))
-            } else {
-                it.copy(zoom = clamped)
-            }
-        }
-    }
+    /** Continuous-mode zoom (1..5). */
+    fun setZoom(zoom: Float) = _state.update { it.copy(zoom = ZoomMath.clamp(zoom)) }
+
+    /** Paged mode keeps a zoom per page so neighbours are not dragged along. */
+    fun setPageZoom(page: Int, zoom: Float) =
+        _state.update { it.copy(pageZoom = it.pageZoom + (page to ZoomMath.clamp(zoom))) }
 
     fun setMode(mode: ReadingMode) {
         _state.update { it.copy(mode = mode) }
@@ -269,6 +265,11 @@ class ReaderViewModel(
     fun setBookmarkLabel(id: String, label: String?) = viewModelScope.launch { repository.setBookmarkLabel(id, label) }
 
     fun deleteBookmark(id: String) = viewModelScope.launch { repository.deleteBookmark(id) }
+
+    fun openBookmarkEditor(bookmark: com.qomarhsn.pdfshelf.core.database.BookmarkEntity) =
+        _state.update { it.copy(editingBookmarkId = bookmark.id) }
+
+    fun closeBookmarkEditor() = _state.update { it.copy(editingBookmarkId = null) }
 
     override fun onCleared() {
         flush()

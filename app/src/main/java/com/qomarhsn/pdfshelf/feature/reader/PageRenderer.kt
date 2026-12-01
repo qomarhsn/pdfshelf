@@ -5,7 +5,7 @@ import com.qomarhsn.pdfshelf.core.pdf.BitmapCache
 import com.qomarhsn.pdfshelf.core.pdf.PageBitmapCache
 import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
 import com.qomarhsn.pdfshelf.core.pdf.PdfSession
-import com.qomarhsn.pdfshelf.core.pdf.Tile
+import com.qomarhsn.pdfshelf.core.pdf.PixelRegion
 
 /**
  * The rendering face of an open document for the composables: full-page bitmaps at the
@@ -22,10 +22,10 @@ class PageRenderer(
     suspend fun page(index: Int, baseWidthPx: Int, baseHeightPx: Int): Bitmap =
         pages.get("$index:$baseWidthPx:$baseHeightPx") { session.render(index, baseWidthPx, baseHeightPx) }
 
-    /** One tile of page [index] drawn at [drawWidthPx] x [drawHeightPx]; [zoomTag] keys the zoom level. */
-    suspend fun tile(index: Int, drawWidthPx: Int, drawHeightPx: Int, tile: Tile, zoomTag: String): Bitmap =
-        tiles.get("$index:$zoomTag:${tile.left}:${tile.top}:${tile.width}x${tile.height}") {
-            session.render(index, drawWidthPx, drawHeightPx, tile.region)
+    /** One tile ([region] of the zoomed page) of page [index]; [zoomTag] keys the zoom level. */
+    suspend fun tile(index: Int, drawWidthPx: Int, drawHeightPx: Int, region: PixelRegion, zoomTag: String): Bitmap =
+        tiles.get("$index:$zoomTag:${region.left},${region.top} ${region.width}x${region.height}") {
+            session.render(index, drawWidthPx, drawHeightPx, region)
         }
 
     fun clear() {

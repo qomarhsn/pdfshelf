@@ -110,6 +110,50 @@
     <!-- Import (PRD F2) -->
     <string name="import_add_anyway">Add anyway</string>
 
+    <!-- Reader (PRD F5, F8, F9) -->
+    <string name="cd_reader_contents">Contents and bookmarks</string>
+    <string name="cd_reader_display">Display settings</string>
+    <string name="cd_reader_scrubber">Page scrubber</string>
+    <string name="cd_reader_jump">Jump to a page</string>
+    <string name="cd_bookmark_add">Bookmark this page</string>
+    <string name="cd_bookmark_remove">Remove bookmark</string>
+    <string name="cd_bookmark_edit">Edit bookmark</string>
+    <string name="reader_page_label">%1$d / %2$d</string>
+    <string name="reader_scrubber_page">Page %1$d</string>
+    <string name="reader_password_title">Password required</string>
+    <string name="reader_password_text">This PDF is protected. The password is used to open it and is never saved.</string>
+    <string name="reader_password_field">Password</string>
+    <string name="reader_password_wrong">Wrong password. Try again.</string>
+    <string name="action_unlock">Unlock</string>
+    <string name="reader_opening">Opening</string>
+    <string name="reader_missing">This file can\'t be found. It may have been moved or deleted.</string>
+    <string name="reader_corrupt">This file is not a readable PDF.</string>
+    <string name="reader_action_add_to_library">Add to library</string>
+    <string name="reader_added_to_library">Added to your library</string>
+    <string name="reader_add_failed">This file couldn\'t be added to your library.</string>
+    <string name="reader_sheet_contents">Contents</string>
+    <string name="reader_sheet_bookmarks">Bookmarks</string>
+    <string name="reader_contents_empty">This PDF has no table of contents.</string>
+    <string name="reader_bookmarks_empty">No bookmarks yet. Tap the bookmark icon at the top of a page you want to find again.</string>
+    <string name="reader_bookmark_page">Page %1$d</string>
+    <string name="reader_bookmark_label_title">Bookmark label</string>
+    <string name="reader_bookmark_label_field">Label</string>
+    <string name="action_delete">Delete</string>
+    <string name="reader_display_title">Display</string>
+    <string name="reader_display_mode">Reading mode</string>
+    <string name="reader_mode_continuous">Continuous</string>
+    <string name="reader_mode_paged">Page by page</string>
+    <string name="reader_display_fit">Page size</string>
+    <string name="reader_fit_width">Fit width</string>
+    <string name="reader_fit_page">Fit page</string>
+    <string name="reader_display_night">Night mode</string>
+    <string name="reader_display_true_black">True black</string>
+    <string name="reader_display_keep_screen_on">Keep screen on</string>
+    <string name="reader_jump_title">Go to page</string>
+    <string name="reader_jump_field">Page</string>
+    <string name="reader_jump_range">Between 1 and %1$d</string>
+    <string name="action_go">Go</string>
+
     <!-- Units (reader meta lines reuse these) -->
     <string name="unit_bytes">B</string>
     <string name="unit_kb">KB</string>

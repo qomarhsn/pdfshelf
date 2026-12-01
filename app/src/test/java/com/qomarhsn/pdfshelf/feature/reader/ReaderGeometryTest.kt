@@ -2,6 +2,7 @@ package com.qomarhsn.pdfshelf.feature.reader
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import androidx.compose.ui.unit.IntSize
 import org.junit.Test
 
 class ReaderGeometryTest {
@@ -60,6 +61,77 @@ class ReaderGeometryTest {
     }
 }
 
+class VisibleRegionTest {
+
+    @Test
+    fun fullyVisiblePageReportsTheWholePage() {
+        val region = visibleRegion(itemTop = 0, pageHeight = 1000, pageLeft = 0, pageWidth = 720, panX = 0, zoom = 1f, tileZoom = 1f, viewportW = 720, viewportH = 1600)
+        assertEquals(com.qomarhsn.pdfshelf.core.pdf.PixelRegion(0, 0, 720, 1000), region)
+    }
+
+    @Test
+    fun partiallyScrolledPageIsClippedToTheScreen() {
+        // Item top 300 px above the viewport: the page shows from 300 down to its end (1000).
+        val region = visibleRegion(itemTop = -300, pageHeight = 1000, pageLeft = 0, pageWidth = 720, panX = 0, zoom = 1f, tileZoom = 1f, viewportW = 720, viewportH = 1600)
+        assertEquals(com.qomarhsn.pdfshelf.core.pdf.PixelRegion(0, 300, 720, 700), region)
+        // A page that starts below the fold of a 1000 px viewport is cut at 600 px.
+        val lower = visibleRegion(itemTop = 400, pageHeight = 1000, pageLeft = 0, pageWidth = 720, panX = 0, zoom = 1f, tileZoom = 1f, viewportW = 720, viewportH = 1000)
+        assertEquals(com.qomarhsn.pdfshelf.core.pdf.PixelRegion(0, 0, 720, 600), lower)
+    }
+
+    @Test
+    fun pageOutsideTheViewportIsNull() {
+        assertNull(visibleRegion(itemTop = -1000, pageHeight = 1000, pageLeft = 0, pageWidth = 720, panX = 0, zoom = 1f, tileZoom = 1f, viewportW = 720, viewportH = 1600))
+        assertNull(visibleRegion(itemTop = 1600, pageHeight = 1000, pageLeft = 0, pageWidth = 720, panX = 0, zoom = 1f, tileZoom = 1f, viewportW = 720, viewportH = 1600))
+    }
+
+    @Test
+    fun zoomedAndPannedPageIsExpressedInZoomedPixels() {
+        // Layout page 720x1000 at zoom 2 (screen 1440x2000); panned 400 screen px to the right.
+        // Screen shows layout x 200..560 -> zoomed x 400..1120; layout y 0..800 -> zoomed y 0..1600.
+        val region = visibleRegion(itemTop = 0, pageHeight = 1000, pageLeft = 0, pageWidth = 720, panX = 400, zoom = 2f, tileZoom = 2f, viewportW = 720, viewportH = 1600)
+        assertEquals(com.qomarhsn.pdfshelf.core.pdf.PixelRegion(400, 0, 720, 1600), region)
+    }
+
+    @Test
+    fun centeredNarrowPageAccountsForItsLeftOffset() {
+        // Fit-page: 600 wide page centered in a 720 content width -> pageLeft 60, zoom 1.
+        val region = visibleRegion(itemTop = 0, pageHeight = 800, pageLeft = 60, pageWidth = 600, panX = 0, zoom = 1f, tileZoom = 1f, viewportW = 720, viewportH = 1600)
+        assertEquals(com.qomarhsn.pdfshelf.core.pdf.PixelRegion(0, 0, 600, 800), region)
+    }
+}
+
+class DisplaySizeTest {
+
+    private val portrait = com.qomarhsn.pdfshelf.core.pdf.PdfPageSize(600, 800) // 3:4
+    private val landscape = com.qomarhsn.pdfshelf.core.pdf.PdfPageSize(800, 600)
+
+    @Test
+    fun fitWidthFillsTheViewportWidthAndScalesWithZoom() {
+        assertEquals(IntSize(720, 960), ReaderGeometry.displaySize(portrait, 720, 1600, PageFit.WIDTH, 1f))
+        assertEquals(IntSize(1440, 1920), ReaderGeometry.displaySize(portrait, 720, 1600, PageFit.WIDTH, 2f))
+        assertEquals(IntSize(720, 540), ReaderGeometry.displaySize(landscape, 720, 1600, PageFit.WIDTH, 1f))
+    }
+
+    @Test
+    fun fitPageShowsTheWholePageInsideTheViewport() {
+        // Portrait page: height-limited (1600 tall viewport, 720 wide): width-limited here since 720 < 1200.
+        assertEquals(IntSize(720, 960), ReaderGeometry.displaySize(portrait, 720, 1600, PageFit.PAGE, 1f))
+        // A short viewport limits by height: 1000 tall -> 750 wide, but clamped to the 720 width.
+        assertEquals(IntSize(720, 960), ReaderGeometry.displaySize(portrait, 720, 1000, PageFit.PAGE, 1f))
+        assertEquals(IntSize(600, 800), ReaderGeometry.displaySize(portrait, 720, 800, PageFit.PAGE, 1f))
+        // Landscape page in a portrait viewport: width-limited.
+        assertEquals(IntSize(720, 540), ReaderGeometry.displaySize(landscape, 720, 1600, PageFit.PAGE, 1f))
+        // Zoom multiplies the fitted size.
+        assertEquals(IntSize(1200, 1600), ReaderGeometry.displaySize(portrait, 720, 800, PageFit.PAGE, 2f))
+    }
+
+    @Test
+    fun fitWidthInALandscapeViewportStillFillsTheWidth() {
+        assertEquals(IntSize(1600, 2133), ReaderGeometry.displaySize(portrait, 1600, 720, PageFit.WIDTH, 1f))
+    }
+}
+
 class ZoomMathTest {
 
     @Test
@@ -88,10 +160,13 @@ class ZoomMathTest {
     }
 
     @Test
-    fun itemOffsetMovesWithTheZoomRatio() {
-        // A point 400px into an item sits at viewport y=100; at 2x the point is 800px in, so the item starts at -700.
-        assertEquals(700, ZoomMath.anchoredItemOffset(anchorWithinItemPx = 400, anchorViewportY = 100, from = 1f, to = 2f))
+    fun itemOffsetKeepsTheAnchorPointWhereItWas() {
+        // Items are laid out at base size (layout px); the screen shows them scaled by the zoom.
+        // A point 400 layout px into the item sits under screen y=100. At zoom 2 that screen
+        // row is layout row 50, so the item must start 350 layout px above the viewport top.
+        assertEquals(350, ZoomMath.anchoredItemOffset(anchorWithinItemPx = 400, anchorViewportY = 100, to = 2f))
         // Near the top of an item the offset cannot go negative.
-        assertEquals(0, ZoomMath.anchoredItemOffset(20, 100, 1f, 2f))
+        assertEquals(0, ZoomMath.anchoredItemOffset(20, 100, 2f))
+        assertEquals(300, ZoomMath.anchoredItemOffset(400, 100, to = 1f))
     }
 }

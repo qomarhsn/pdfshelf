@@ -1,0 +1,465 @@
+package com.qomarhsn.pdfshelf.feature.reader
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.FormatSize
+import androidx.compose.material.icons.outlined.Toc
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.qomarhsn.pdfshelf.R
+import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
+import com.qomarhsn.pdfshelf.core.pdf.NightFilter
+import com.qomarhsn.pdfshelf.core.ui.ErrorState
+import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.roundToInt
+
+/**
+ * Reader screen (PRD F5, F8, F9; UX screen 5): a full-bleed page with quiet floating chrome
+ * that a tap toggles, a scrubber with the page label, page jump, contents/bookmarks and
+ * display settings. Opening states are plain: a paper placeholder while loading, a password
+ * dialog, or a specific error with retry.
+ */
+@Composable
+fun ReaderScreen(
+    bookId: String?,
+    uri: String?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val viewModel: ReaderViewModel = viewModel(
+        key = "reader:$bookId:$uri",
+        factory = ReaderViewModel.factory(bookId, uri),
+    )
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val renderer by viewModel.renderer.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+
+    KeepScreenOn(state.keepScreenOn)
+    val ready = state.phase == ReaderPhase.READY
+    ReaderSystemBars(visible = !ready || state.chromeVisible)
+
+    // Saved debounced while reading, and right away when the screen stops or goes away.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) viewModel.flush() }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.flush()
+        }
+    }
+    BackHandler(enabled = state.sheet != null || (ready && !state.chromeVisible)) {
+        if (state.sheet != null) viewModel.openSheet(null) else viewModel.setChrome(true)
+    }
+
+    val addedMessage = stringResource(R.string.reader_added_to_library)
+    val addFailedMessage = stringResource(R.string.reader_add_failed)
+    LaunchedEffect(viewModel, snackbar) {
+        var lastReported: LibraryAdd = LibraryAdd.NONE
+        viewModel.state.collect { current ->
+            if (current.libraryAdd != lastReported) {
+                lastReported = current.libraryAdd
+                when (current.libraryAdd) {
+                    LibraryAdd.ADDED -> snackbar.showSnackbar(addedMessage)
+                    LibraryAdd.FAILED -> snackbar.showSnackbar(addFailedMessage)
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(readerBackground(state.night, state.trueBlack)),
+    ) {
+        when (state.phase) {
+            ReaderPhase.LOADING -> ReaderPlaceholder(state.night, state.trueBlack)
+            ReaderPhase.READY -> renderer?.let { open ->
+                ReaderPages(
+                    renderer = open,
+                    state = state,
+                    jumps = viewModel.jumps,
+                    onJumpConsumed = viewModel::jumpConsumed,
+                    onPosition = viewModel::updatePosition,
+                    onZoomChanged = viewModel::setZoom,
+                    onPageZoomChanged = viewModel::setPageZoom,
+                    onTap = viewModel::toggleChrome,
+                )
+            }
+            ReaderPhase.PASSWORD, ReaderPhase.MISSING, ReaderPhase.CORRUPT -> Unit
+        }
+
+        // The chrome also frames the error states so the title and back stay in reach.
+        ReaderChrome(
+            state = state,
+            snackbar = snackbar,
+            onBack = onBack,
+            onBookmark = viewModel::toggleBookmark,
+            onOpenSheet = viewModel::openSheet,
+            onJump = viewModel::jumpTo,
+            onAddToLibrary = viewModel::addToLibrary,
+        )
+
+        when (state.phase) {
+            ReaderPhase.PASSWORD -> PasswordDialog(
+                wrong = state.wrongPassword,
+                onSubmit = viewModel::submitPassword,
+                onDismiss = onBack,
+            )
+            ReaderPhase.MISSING -> Box(Modifier.fillMaxSize().padding(top = 96.dp)) {
+                ErrorState(
+                    message = stringResource(R.string.reader_missing),
+                    actionLabel = stringResource(R.string.action_retry),
+                    onAction = viewModel::retryOpen,
+                )
+            }
+            ReaderPhase.CORRUPT -> Box(Modifier.fillMaxSize().padding(top = 96.dp)) {
+                ErrorState(
+                    message = stringResource(R.string.reader_corrupt),
+                    actionLabel = stringResource(R.string.action_retry),
+                    onAction = viewModel::retryOpen,
+                )
+            }
+            else -> Unit
+        }
+
+        when (state.sheet) {
+            ReaderSheet.CONTENTS, ReaderSheet.BOOKMARKS -> ContentsSheet(
+                outline = state.outline,
+                bookmarks = state.bookmarks,
+                currentPage = state.currentPage,
+                onJump = { page ->
+                    viewModel.openSheet(null)
+                    viewModel.jumpTo(page)
+                },
+                onEditLabel = viewModel::openBookmarkEditor,
+                onDismiss = { viewModel.openSheet(null) },
+            )
+            ReaderSheet.DISPLAY -> DisplaySheet(
+                mode = state.mode,
+                fit = state.fit,
+                night = state.night,
+                trueBlack = state.trueBlack,
+                keepScreenOn = state.keepScreenOn,
+                onMode = viewModel::setMode,
+                onFit = viewModel::setFit,
+                onNight = viewModel::setNight,
+                onTrueBlack = viewModel::setTrueBlack,
+                onKeepScreenOn = viewModel::setKeepScreenOn,
+                onDismiss = { viewModel.openSheet(null) },
+            )
+            ReaderSheet.JUMP -> PageJumpDialog(
+                pageCount = state.pageCount,
+                onGo = { page ->
+                    viewModel.openSheet(null)
+                    viewModel.jumpTo(page - 1)
+                },
+                onDismiss = { viewModel.openSheet(null) },
+            )
+            null -> Unit
+        }
+        state.bookmarks.firstOrNull { it.id == state.editingBookmarkId }?.let { bookmark ->
+            BookmarkLabelDialog(
+                bookmark = bookmark,
+                onSave = { label ->
+                    viewModel.setBookmarkLabel(bookmark.id, label)
+                    viewModel.closeBookmarkEditor()
+                },
+                onDelete = {
+                    viewModel.deleteBookmark(bookmark.id)
+                    viewModel.closeBookmarkEditor()
+                },
+                onDismiss = viewModel::closeBookmarkEditor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReaderPages(
+    renderer: PageRenderer,
+    state: ReaderUiState,
+    jumps: StateFlow<ReaderJump?>,
+    onJumpConsumed: () -> Unit,
+    onPosition: (ReaderPosition) -> Unit,
+    onZoomChanged: (Float) -> Unit,
+    onPageZoomChanged: (Int, Float) -> Unit,
+    onTap: () -> Unit,
+) {
+    when (state.mode) {
+        ReadingMode.CONTINUOUS -> ContinuousReader(
+            renderer = renderer,
+            initialZoom = state.zoom,
+            fit = state.fit,
+            night = state.night,
+            trueBlack = state.trueBlack,
+            jumps = jumps,
+            onJumpConsumed = onJumpConsumed,
+            onPosition = onPosition,
+            onZoomChanged = onZoomChanged,
+            onTap = onTap,
+        )
+        ReadingMode.PAGED -> PagedReader(
+            renderer = renderer,
+            initialPage = state.position.page,
+            fit = state.fit,
+            pageZoom = state.pageZoom,
+            night = state.night,
+            trueBlack = state.trueBlack,
+            jumps = jumps,
+            onJumpConsumed = onJumpConsumed,
+            onPosition = onPosition,
+            onZoomChanged = onPageZoomChanged,
+            onTap = onTap,
+        )
+    }
+}
+
+/** Paper on the desk: a quiet page shape while the document opens. */
+@Composable
+private fun ReaderPlaceholder(night: Boolean, trueBlack: Boolean) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Box(
+            modifier = Modifier
+                .padding(top = 24.dp)
+                .fillMaxWidth(0.86f)
+                .aspectRatio(0.72f)
+                .background(paperColor(night, trueBlack)),
+        )
+    }
+}
+
+@Composable
+internal fun paperColor(night: Boolean, trueBlack: Boolean): Color =
+    if (night) Color(NightFilter.apply(NightFilter.values(trueBlack), 255, 255, 255)) else Color.White
+
+/**
+ * Floating chrome: a top bar with back, title, bookmark and (for outside documents) add to
+ * library, and a bottom toolbar with the page label, scrubber, contents and display.
+ */
+@Composable
+private fun ReaderChrome(
+    state: ReaderUiState,
+    snackbar: SnackbarHostState,
+    onBack: () -> Unit,
+    onBookmark: () -> Unit,
+    onOpenSheet: (ReaderSheet?) -> Unit,
+    onJump: (Int) -> Unit,
+    onAddToLibrary: () -> Unit,
+) {
+    val ready = state.phase == ReaderPhase.READY
+    val showChrome = !ready || state.chromeVisible
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = showChrome,
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            val bookmarked = state.currentBookmarked && state.inLibrary
+            TopAppBar(
+                title = { Text(text = state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.cd_back),
+                        )
+                    }
+                },
+                actions = {
+                    if (ready) {
+                        IconButton(onClick = onBookmark, enabled = state.inLibrary) {
+                            Icon(
+                                imageVector = if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = stringResource(
+                                    if (bookmarked) R.string.cd_bookmark_remove else R.string.cd_bookmark_add,
+                                ),
+                                tint = if (bookmarked) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            )
+                        }
+                        if (!state.inLibrary) {
+                            Text(
+                                text = stringResource(R.string.reader_action_add_to_library),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clickable(enabled = state.libraryAdd != LibraryAdd.ADDING, onClick = onAddToLibrary)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showChrome && ready,
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            ReaderToolbar(state = state, onOpenSheet = onOpenSheet, onJump = onJump)
+        }
+        SnackbarHost(
+            hostState = snackbar,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(bottom = if (showChrome && ready) 112.dp else 16.dp),
+        )
+    }
+}
+
+@Composable
+private fun ReaderToolbar(state: ReaderUiState, onOpenSheet: (ReaderSheet?) -> Unit, onJump: (Int) -> Unit) {
+    var scrubbing by remember { mutableStateOf<Float?>(null) }
+    val lastPage = (state.pageCount - 1).coerceAtLeast(1)
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(bottom = 12.dp),
+    ) {
+        Column(modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val shown = (scrubbing ?: state.currentPage.toFloat()).roundToInt() + 1
+                Text(
+                    text = if (scrubbing != null) {
+                        stringResource(R.string.reader_scrubber_page, shown)
+                    } else {
+                        stringResource(R.string.reader_page_label, shown, state.pageCount)
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier
+                        .clickable { onOpenSheet(ReaderSheet.JUMP) }
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Slider(
+                    value = (scrubbing ?: state.currentPage.toFloat()).coerceIn(0f, lastPage.toFloat()),
+                    onValueChange = { scrubbing = it },
+                    onValueChangeFinished = {
+                        scrubbing?.let { page -> onJump(page.roundToInt()) }
+                        scrubbing = null
+                    },
+                    valueRange = 0f..lastPage.toFloat(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconButton(onClick = { onOpenSheet(ReaderSheet.CONTENTS) }) {
+                    Icon(Icons.Outlined.Toc, contentDescription = stringResource(R.string.cd_reader_contents))
+                }
+                IconButton(onClick = { onOpenSheet(ReaderSheet.DISPLAY) }) {
+                    Icon(Icons.Outlined.FormatSize, contentDescription = stringResource(R.string.cd_reader_display))
+                }
+            }
+        }
+    }
+}
+
+/** Desk colour around the pages: warm paper by day, deep ink at night, true black when asked. */
+@Composable
+private fun readerBackground(night: Boolean, trueBlack: Boolean): Color = when {
+    night && trueBlack -> Color.Black
+    night -> Color(0xFF121212)
+    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+}
+
+@Composable
+private fun KeepScreenOn(enabled: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(enabled) {
+        val window = view.context.findActivity().window
+        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+}
+
+/** Immersive reading: system bars hide with the chrome and come back on a swipe or on exit. */
+@Composable
+private fun ReaderSystemBars(visible: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(visible) {
+        val window = view.context.findActivity().window
+        val controller = WindowCompat.getInsetsController(window, view)
+        if (visible) {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> error("No activity in context chain")
+}

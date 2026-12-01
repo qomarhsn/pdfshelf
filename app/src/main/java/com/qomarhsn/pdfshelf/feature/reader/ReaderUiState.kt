@@ -42,6 +42,8 @@ data class ReaderUiState(
     val bookmarks: List<BookmarkEntity> = emptyList(),
     val chromeVisible: Boolean = true,
     val sheet: ReaderSheet? = null,
+    /** Bookmark whose label dialog is open. */
+    val editingBookmarkId: String? = null,
     val wrongPassword: Boolean = false,
 ) {
     val currentPage: Int get() = position.page

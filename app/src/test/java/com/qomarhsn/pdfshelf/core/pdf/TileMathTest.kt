@@ -60,6 +60,28 @@ class TileMathTest {
     }
 
     @Test
+    fun layoutTilesShareEdgesExactlyAfterScaling() {
+        // 1000 zoomed px at zoom 2.5 = 400 layout px; 512 px tiles become 205 / 195 layout px.
+        val tiles = TileMath.layoutTiles(pageWidthZ = 1000, pageHeightZ = 700, viewportZ = null, zoom = 2.5f, tileSize = 512)
+        assertEquals(4, tiles.size)
+        val topRow = tiles.filter { it.region.top == 0 }
+        assertEquals(PixelRegion(0, 0, 512, 512), topRow[0].region)
+        assertEquals(PixelRegion(512, 0, 488, 512), topRow[1].region)
+        assertEquals(0, topRow[0].layout.left)
+        assertEquals(205, topRow[0].layout.width)
+        assertEquals(205, topRow[1].layout.left)
+        assertEquals(195, topRow[1].layout.width)
+        assertEquals(400, topRow[1].layout.left + topRow[1].layout.width)
+        assertEquals(280, tiles.last().layout.top + tiles.last().layout.height)
+    }
+
+    @Test
+    fun layoutTilesAtZoomOneAreTheTilesThemselves() {
+        val tiles = TileMath.layoutTiles(1000, 700, null, zoom = 1f, tileSize = 512)
+        assertEquals(TileMath.tiles(1000, 700, null, 512).map { it.region }, tiles.map { it.layout })
+    }
+
+    @Test
     fun tileCountMatchesTheGrid() {
         assertEquals(1, TileMath.tileCount(300, 200, 512))
         assertEquals(4, TileMath.tileCount(1000, 700, 512))

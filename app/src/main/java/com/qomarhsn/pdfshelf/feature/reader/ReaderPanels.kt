@@ -1,0 +1,377 @@
+package com.qomarhsn.pdfshelf.feature.reader
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.qomarhsn.pdfshelf.R
+import com.qomarhsn.pdfshelf.core.database.BookmarkEntity
+import com.qomarhsn.pdfshelf.core.pdf.PdfOutlineEntry
+
+/** Which tab the contents sheet opens on. */
+private enum class ContentsTab { CONTENTS, BOOKMARKS }
+
+/**
+ * Contents and bookmarks as tabs in one modal sheet (UX screen 6; Highlights joins in M5).
+ * The contents tab is omitted when the PDF has no outline.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ContentsSheet(
+    outline: List<PdfOutlineEntry>,
+    bookmarks: List<BookmarkEntity>,
+    currentPage: Int,
+    onJump: (Int) -> Unit,
+    onEditLabel: (BookmarkEntity) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val hasOutline = outline.isNotEmpty()
+    var tab by rememberSaveable { mutableStateOf(if (hasOutline) ContentsTab.CONTENTS else ContentsTab.BOOKMARKS) }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (hasOutline) {
+                TabRow(selectedTabIndex = tab.ordinal) {
+                    Tab(
+                        selected = tab == ContentsTab.CONTENTS,
+                        onClick = { tab = ContentsTab.CONTENTS },
+                        text = { Text(stringResource(R.string.reader_sheet_contents)) },
+                    )
+                    Tab(
+                        selected = tab == ContentsTab.BOOKMARKS,
+                        onClick = { tab = ContentsTab.BOOKMARKS },
+                        text = { Text(stringResource(R.string.reader_sheet_bookmarks)) },
+                    )
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.reader_sheet_bookmarks),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                )
+            }
+            when (tab) {
+                ContentsTab.CONTENTS -> OutlineList(outline, currentPage, onJump)
+                ContentsTab.BOOKMARKS -> BookmarkList(bookmarks, onJump, onEditLabel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OutlineList(outline: List<PdfOutlineEntry>, currentPage: Int, onJump: (Int) -> Unit) {
+    val flat = remember(outline) { OutlineTree.flatten(outline) }
+    val current = OutlineTree.currentIndex(flat, currentPage)
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().height(480.dp),
+        contentPadding = PaddingValues(start = 8.dp, end = 24.dp, bottom = 24.dp),
+    ) {
+        itemsIndexed(flat, key = { index, _ -> index }) { index, entry ->
+            val jumpable = entry.pageIndex >= 0
+            val isCurrent = index == current
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = jumpable) { onJump(entry.pageIndex) }
+                    .padding(start = (16 + entry.level * 16).dp, top = 10.dp, bottom = 10.dp, end = 16.dp),
+            ) {
+                Text(
+                    text = entry.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
+                    color = when {
+                        isCurrent -> MaterialTheme.colorScheme.primary
+                        jumpable -> MaterialTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (jumpable) {
+                    Text(
+                        text = stringResource(R.string.reader_bookmark_page, entry.pageIndex + 1),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookmarkList(bookmarks: List<BookmarkEntity>, onJump: (Int) -> Unit, onEditLabel: (BookmarkEntity) -> Unit) {
+    if (bookmarks.isEmpty()) {
+        Text(
+            text = stringResource(R.string.reader_bookmarks_empty),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        return
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().height(360.dp),
+        contentPadding = PaddingValues(start = 24.dp, end = 8.dp, bottom = 24.dp),
+    ) {
+        items(bookmarks, key = { it.id }) { bookmark ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onJump(bookmark.page.toInt()) }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = bookmark.label ?: stringResource(R.string.reader_bookmark_page, bookmark.page.toInt() + 1),
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (bookmark.label != null) {
+                        Text(
+                            text = stringResource(R.string.reader_bookmark_page, bookmark.page.toInt() + 1),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(onClick = { onEditLabel(bookmark) }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = stringResource(R.string.cd_bookmark_edit),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Label editor for one bookmark: save a label or delete the bookmark. */
+@Composable
+fun BookmarkLabelDialog(bookmark: BookmarkEntity, onSave: (String?) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    var label by remember(bookmark.id) { mutableStateOf(bookmark.label.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.reader_bookmark_label_title)) },
+        text = {
+            OutlinedTextField(
+                value = label,
+                onValueChange = { label = it },
+                label = { Text(stringResource(R.string.reader_bookmark_label_field)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(label.ifBlank { null }) }) { Text(stringResource(R.string.action_save)) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDelete) {
+                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+                }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            }
+        },
+    )
+}
+
+/** Display settings (PRD F5 / F12): mode, fit, night, true black, keep screen on. Plain rows. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DisplaySheet(
+    mode: com.qomarhsn.pdfshelf.core.datastore.ReadingMode,
+    fit: PageFit,
+    night: Boolean,
+    trueBlack: Boolean,
+    keepScreenOn: Boolean,
+    onMode: (com.qomarhsn.pdfshelf.core.datastore.ReadingMode) -> Unit,
+    onFit: (PageFit) -> Unit,
+    onNight: (Boolean) -> Unit,
+    onTrueBlack: (Boolean) -> Unit,
+    onKeepScreenOn: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
+            Text(text = stringResource(R.string.reader_display_title), style = MaterialTheme.typography.titleMedium)
+            Spacer(modifier = Modifier.height(16.dp))
+            SheetLabel(stringResource(R.string.reader_display_mode))
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = mode == com.qomarhsn.pdfshelf.core.datastore.ReadingMode.CONTINUOUS,
+                    onClick = { onMode(com.qomarhsn.pdfshelf.core.datastore.ReadingMode.CONTINUOUS) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                ) { Text(stringResource(R.string.reader_mode_continuous)) }
+                SegmentedButton(
+                    selected = mode == com.qomarhsn.pdfshelf.core.datastore.ReadingMode.PAGED,
+                    onClick = { onMode(com.qomarhsn.pdfshelf.core.datastore.ReadingMode.PAGED) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                ) { Text(stringResource(R.string.reader_mode_paged)) }
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+            SheetLabel(stringResource(R.string.reader_display_fit))
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = fit == PageFit.WIDTH,
+                    onClick = { onFit(PageFit.WIDTH) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                ) { Text(stringResource(R.string.reader_fit_width)) }
+                SegmentedButton(
+                    selected = fit == PageFit.PAGE,
+                    onClick = { onFit(PageFit.PAGE) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                ) { Text(stringResource(R.string.reader_fit_page)) }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            SwitchRow(stringResource(R.string.reader_display_night), night, onNight)
+            SwitchRow(stringResource(R.string.reader_display_true_black), trueBlack, onTrueBlack, enabled = night)
+            SwitchRow(stringResource(R.string.reader_display_keep_screen_on), keepScreenOn, onKeepScreenOn)
+        }
+    }
+}
+
+@Composable
+private fun SheetLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+/** Page number entry bound to the document length (PRD F5 page jump). */
+@Composable
+fun PageJumpDialog(pageCount: Int, onGo: (Int) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val parsed = text.trim().toIntOrNull()
+    val valid = parsed != null && parsed in 1..pageCount
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.reader_jump_title)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { value -> if (value.length <= 6) text = value.filter { it.isDigit() } },
+                    label = { Text(stringResource(R.string.reader_jump_field)) },
+                    singleLine = true,
+                    isError = text.isNotEmpty() && !valid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = stringResource(R.string.reader_jump_range, pageCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = valid, onClick = { onGo(parsed ?: 1) }) { Text(stringResource(R.string.action_go)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}
+
+/** Password entry for protected PDFs; wrong attempts explain themselves and retry (PRD F5). */
+@Composable
+fun PasswordDialog(wrong: Boolean, onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.reader_password_title)) },
+        text = {
+            Column {
+                Text(text = stringResource(R.string.reader_password_text), style = MaterialTheme.typography.bodyMedium)
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.reader_password_field)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
+                    isError = wrong,
+                    supportingText = if (wrong) ({ Text(stringResource(R.string.reader_password_wrong)) }) else null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = password.isNotEmpty(), onClick = { onSubmit(password) }) {
+                Text(stringResource(R.string.action_unlock))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}

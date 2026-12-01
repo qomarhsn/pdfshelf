@@ -6,6 +6,12 @@ data class Tile(val left: Int, val top: Int, val width: Int, val height: Int) {
 }
 
 /**
+ * A tile with its [region] in zoomed page pixels (what gets rendered) and its [layout] rect in
+ * the parent's (unscaled) pixels where it is drawn. Neighbours share layout edges exactly.
+ */
+data class LayoutTile(val layout: PixelRegion, val region: PixelRegion)
+
+/**
  * Decides which tiles of a zoomed page the renderer must produce (ARCHITECTURE: tiles when
  * zoom > ~1.5x). Pure math so the viewport selection is unit-testable without a renderer.
  */
@@ -56,6 +62,28 @@ object TileMath {
             }
         }
         return result
+    }
+
+    /**
+     * Tiles of a [zoom]-times page mapped into layout pixels: every grid line is rounded once,
+     * so adjacent tiles meet on the same pixel and never leave seams when the layer scales
+     * them back up. At zoom 1 the layout rects equal the tile rects.
+     */
+    fun layoutTiles(
+        pageWidthZ: Int,
+        pageHeightZ: Int,
+        viewportZ: PixelRegion?,
+        zoom: Float,
+        tileSize: Int = TILE_SIZE,
+    ): List<LayoutTile> {
+        if (zoom <= 0f) return emptyList()
+        return tiles(pageWidthZ, pageHeightZ, viewportZ, tileSize).map { tile ->
+            val left = Math.round(tile.left / zoom)
+            val top = Math.round(tile.top / zoom)
+            val right = Math.round((tile.left + tile.width) / zoom)
+            val bottom = Math.round((tile.top + tile.height) / zoom)
+            LayoutTile(PixelRegion(left, top, right - left, bottom - top), tile.region)
+        }
     }
 
     private fun columns(pageWidth: Int, tileSize: Int): Int = (pageWidth + tileSize - 1) / tileSize

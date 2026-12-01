@@ -6,7 +6,9 @@ import androidx.room.withTransaction
 import com.qomarhsn.pdfshelf.core.datastore.SettingsRepository
 import com.qomarhsn.pdfshelf.core.database.PdfshelfDatabase
 import com.qomarhsn.pdfshelf.core.pdf.FileCoverStore
+import com.qomarhsn.pdfshelf.core.pdf.PdfEngine
 import com.qomarhsn.pdfshelf.core.pdf.PdfiumInspector
+import com.qomarhsn.pdfshelf.core.pdf.PdfiumEngine
 import com.qomarhsn.pdfshelf.core.saf.SafClient
 import com.qomarhsn.pdfshelf.core.saf.SafFingerprinter
 import com.qomarhsn.pdfshelf.feature.category.CategoryRepository
@@ -14,6 +16,9 @@ import com.qomarhsn.pdfshelf.feature.library.AddBooksUseCase
 import com.qomarhsn.pdfshelf.feature.library.BookOperations
 import com.qomarhsn.pdfshelf.feature.library.LibraryRepository
 import com.qomarhsn.pdfshelf.feature.library.MissingScanner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import java.io.File
 
 /**
@@ -59,6 +64,14 @@ class AppContainer(context: Context) {
     }
 
     val missingScanner: MissingScanner by lazy { MissingScanner(safClient, libraryRepository) }
+
+    // ---- M4: reader ----------------------------------------------------------
+
+    /** Outlives any screen: closing a document and flushing a position after a ViewModel is cleared. */
+    val applicationScope: CoroutineScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
+
+    /** Reader engine; every native call of a session runs on one single-thread dispatcher inside. */
+    val pdfEngine: PdfEngine by lazy { PdfiumEngine(appContext.contentResolver) }
 
     // ---- M3: library UI ---------------------------------------------------
 

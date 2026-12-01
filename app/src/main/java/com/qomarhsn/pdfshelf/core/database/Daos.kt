@@ -58,6 +58,9 @@ interface BookDao {
     @Query("UPDATE books SET lastOpenedAt = :at WHERE id = :id")
     suspend fun touchOpened(id: String, at: Long)
 
+    @Query("UPDATE books SET readingMode = :mode WHERE id = :id")
+    suspend fun setReadingMode(id: String, mode: String?)
+
     @Query("UPDATE books SET isMissing = :missing WHERE id = :id")
     suspend fun setMissing(id: String, missing: Boolean)
 

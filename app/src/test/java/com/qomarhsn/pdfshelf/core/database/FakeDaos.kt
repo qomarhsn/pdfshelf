@@ -2,6 +2,8 @@ package com.qomarhsn.pdfshelf.core.database
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * In-memory DAO fakes for JVM unit tests of repositories and use cases.
@@ -13,6 +15,9 @@ class FakeDb {
     val tags = LinkedHashMap<String, TagEntity>()
     val bookCategories = LinkedHashSet<BookCategoryEntity>()
     val bookTags = LinkedHashSet<BookTagEntity>()
+
+    /** Bookmarks as a hot flow so observers see later changes, like a Room flow would. */
+    val bookmarks = MutableStateFlow<List<BookmarkEntity>>(emptyList())
 
     fun newBook(
         id: String,
@@ -94,8 +99,16 @@ class FakeBookDao(private val db: FakeDb) : BookDao {
         db.books.values.filter { it.lastOpenedAt != null }.sortedByDescending { it.lastOpenedAt }.take(limit),
     )
 
+    /** Every position write as (bookId, page, offset), so debounce behaviour is observable. */
+    val positionWrites = mutableListOf<Triple<String, Int, Float>>()
+
     override suspend fun setReadingPosition(id: String, page: Int, offset: Float) {
+        positionWrites += Triple(id, page, offset)
         db.books[id] = db.books.getValue(id).copy(lastPage = page, lastOffset = offset)
+    }
+
+    override suspend fun setReadingMode(id: String, mode: String?) {
+        db.books[id] = db.books.getValue(id).copy(readingMode = mode)
     }
 
     override suspend fun touchOpened(id: String, at: Long) {
@@ -257,4 +270,25 @@ class FakeTagDao(private val db: FakeDb) : TagDao {
     )
 
     override fun observeAllBookTags(): Flow<List<BookTagEntity>> = flowOf(db.bookTags.toList())
+}
+
+class FakeBookmarkDao(private val db: FakeDb) : BookmarkDao {
+    override suspend fun insert(bookmark: BookmarkEntity) {
+        db.bookmarks.value = db.bookmarks.value.filterNot { it.id == bookmark.id } + bookmark
+    }
+
+    override suspend fun delete(id: String) {
+        db.bookmarks.value = db.bookmarks.value.filterNot { it.id == id }
+    }
+
+    override fun observeForBook(bookId: String): Flow<List<BookmarkEntity>> = db.bookmarks.map { all ->
+        all.filter { it.bookId == bookId }.sortedWith(compareBy({ it.page }, { it.createdAt }))
+    }
+
+    override suspend fun forPage(bookId: String, page: Long): BookmarkEntity? =
+        db.bookmarks.value.firstOrNull { it.bookId == bookId && it.page == page }
+
+    override suspend fun setLabel(id: String, label: String?) {
+        db.bookmarks.value = db.bookmarks.value.map { if (it.id == id) it.copy(label = label) else it }
+    }
 }

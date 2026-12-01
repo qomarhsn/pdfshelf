@@ -9,16 +9,22 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** A keyed bitmap store; [get] renders on a miss and shares in-flight renders of one key. */
+interface BitmapCache {
+    fun peek(key: String): Bitmap?
+
+    suspend fun get(key: String, render: suspend () -> Bitmap): Bitmap
+
+    fun clear()
+}
+
 /**
  * Byte-budgeted LRU for rendered pages and tiles (ARCHITECTURE: bitmap LRU sized from the
  * heap, renders cancelled for pages scrolled away). Evicted bitmaps are only dropped from the
  * cache, never recycled: a composable may still be drawing one until its next frame, and the
  * garbage collector frees the pixel memory once nobody references it.
- *
- * Concurrent requests for the same key share one render, so a page that recomposes while its
- * render is in flight does not queue the native renderer twice.
  */
-class PageBitmapCache(private val maxBytes: Int) {
+class PageBitmapCache(private val maxBytes: Int) : BitmapCache {
 
     private val cache = object : LruCache<String, Bitmap>(maxBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
@@ -31,10 +37,10 @@ class PageBitmapCache(private val maxBytes: Int) {
 
     val maxSizeBytes: Int get() = maxBytes
 
-    fun peek(key: String): Bitmap? = cache.get(key)
+    override fun peek(key: String): Bitmap? = cache.get(key)
 
     /** Cached bitmap for [key], or the result of [render] (run once per concurrent caller set). */
-    suspend fun get(key: String, render: suspend () -> Bitmap): Bitmap {
+    override suspend fun get(key: String, render: suspend () -> Bitmap): Bitmap {
         cache.get(key)?.let { return it }
         val (deferred, owner) = lock.withLock {
             val existing = pending[key]
@@ -65,7 +71,7 @@ class PageBitmapCache(private val maxBytes: Int) {
         }
     }
 
-    fun clear() {
+    override fun clear() {
         cache.evictAll()
     }
 

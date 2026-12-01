@@ -6,6 +6,7 @@ import com.qomarhsn.pdfshelf.core.pdf.PdfInspector
 import com.qomarhsn.pdfshelf.core.pdf.PdfInspection
 import com.qomarhsn.pdfshelf.core.saf.Fingerprinter
 import com.qomarhsn.pdfshelf.core.saf.SafGateway
+import kotlinx.coroutines.CancellationException
 
 /** How a candidate matched something already in the library (PRD F2). */
 enum class DuplicateMatch { URI, FINGERPRINT }
@@ -44,13 +45,28 @@ class AddBooksUseCase(
     private val coverWidthPx: Int = DEFAULT_COVER_WIDTH_PX,
 ) {
 
-    /** Adds every URI in order; one failure never stops the rest. */
+    /**
+     * Adds every URI in order; one failure never stops the rest. That includes a failure that
+     * arrives as an exception (an engine error on a malformed file, a heap that is too full for
+     * the cover): it becomes that file's [AddResult.Failed] instead of aborting the batch and
+     * leaving the import UI stuck. Cancellation still propagates.
+     */
     suspend fun add(
         uris: List<String>,
         categoryId: String? = null,
         force: Boolean = false,
         treeUri: String? = null,
-    ): List<AddResult> = uris.map { addOne(it, categoryId, force, treeUri) }
+    ): List<AddResult> = uris.map { uri ->
+        try {
+            addOne(uri, categoryId, force, treeUri)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: OutOfMemoryError) {
+            AddResult.Failed(uri, AddFailure.NOT_A_PDF)
+        } catch (_: Exception) {
+            AddResult.Failed(uri, AddFailure.NOT_A_PDF)
+        }
+    }
 
     private suspend fun addOne(
         uri: String,

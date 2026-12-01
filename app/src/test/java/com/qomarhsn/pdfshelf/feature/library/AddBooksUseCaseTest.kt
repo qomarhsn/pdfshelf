@@ -12,6 +12,7 @@ import com.qomarhsn.pdfshelf.core.pdf.PdfInspection
 import com.qomarhsn.pdfshelf.core.saf.Fingerprinter
 import com.qomarhsn.pdfshelf.core.saf.SafFileMeta
 import com.qomarhsn.pdfshelf.core.saf.SafGateway
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -70,8 +71,13 @@ private class FakeSaf(
 private class FakePdf(
     val inspections: MutableMap<String, PdfInspection> = mutableMapOf(),
     val covers: MutableMap<String, Bitmap?> = mutableMapOf(),
+    /** URIs whose inspection throws the mapped error (M8: an engine failure must not abort a batch). */
+    val throwing: MutableMap<String, Throwable> = mutableMapOf(),
 ) : PdfInspector {
-    override suspend fun inspect(uri: String): PdfInspection = inspections[uri] ?: PdfInspection.Unreadable
+    override suspend fun inspect(uri: String): PdfInspection {
+        throwing[uri]?.let { throw it }
+        return inspections[uri] ?: PdfInspection.Unreadable
+    }
 
     override suspend fun renderCover(uri: String, targetWidthPx: Int): Bitmap? = covers[uri]
 }
@@ -333,6 +339,43 @@ class AddBooksUseCaseTest {
         assertTrue(results[1] is AddResult.Failed)
         assertTrue(results[2] is AddResult.Added)
         assertEquals(2, db.books.size)
+    }
+
+    /** M8: an exception out of the engine for one file is that file's failure, not the batch's. */
+    @Test
+    fun `an engine exception for one file fails that file only`() = runTest {
+        primeOk("ok1")
+        primeOk("exploding", inspection = PdfInspection.Ok(3, null))
+        pdf.throwing[uri("exploding")] = IllegalStateException("engine exploded on a malformed file")
+        primeOk("ooming", inspection = PdfInspection.Ok(3, null))
+        pdf.throwing[uri("ooming")] = OutOfMemoryError("heap exhausted")
+        primeOk("ok2")
+
+        val results = useCase().add(listOf(uri("ok1"), uri("exploding"), uri("ooming"), uri("ok2")))
+
+        assertEquals(4, results.size)
+        assertTrue(results[0] is AddResult.Added)
+        assertEquals(AddResult.Failed(uri("exploding"), AddFailure.NOT_A_PDF), results[1])
+        assertEquals(AddResult.Failed(uri("ooming"), AddFailure.NOT_A_PDF), results[2])
+        assertTrue(results[3] is AddResult.Added)
+        assertEquals(2, db.books.size)
+    }
+
+    @Test
+    fun `cancellation still stops a batch`() = runTest {
+        primeOk("ok1")
+        primeOk("cancelled")
+        pdf.throwing[uri("cancelled")] = CancellationException("user left")
+        primeOk("ok2")
+
+        val results: List<AddResult>? = try {
+            useCase().add(listOf(uri("ok1"), uri("cancelled"), uri("ok2")))
+            emptyList()
+        } catch (expected: CancellationException) {
+            null
+        }
+        assertNull(results)
+        assertEquals(1, db.books.size)
     }
 
     @Test

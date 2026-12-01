@@ -7,14 +7,19 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.qomarhsn.pdfshelf.PdfshelfApplication
 import com.qomarhsn.pdfshelf.core.database.BookEntity
+import com.qomarhsn.pdfshelf.core.database.HighlightEntity
+import com.qomarhsn.pdfshelf.core.database.HighlightRects
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
 import com.qomarhsn.pdfshelf.core.datastore.SettingsRepository
 import com.qomarhsn.pdfshelf.core.pdf.OpenOutcome
 import com.qomarhsn.pdfshelf.core.pdf.PdfSession
+import com.qomarhsn.pdfshelf.core.pdf.SearchHit
 import com.qomarhsn.pdfshelf.feature.library.AddBooksUseCase
 import com.qomarhsn.pdfshelf.feature.library.AddResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,6 +66,7 @@ class ReaderViewModel(
     private var openJob: Job? = null
     private var lastPassword: String? = null
     private var trueBlackSeeded = false
+    private var searchJob: Job? = null
 
     init {
         openJob = viewModelScope.launch { load(password = null) }
@@ -70,6 +76,13 @@ class ReaderViewModel(
                 .flatMapLatest { repository.observeBookmarks(it) }
                 .catch { emit(emptyList()) }
                 .collect { list -> _state.update { it.copy(bookmarks = list) } }
+        }
+        viewModelScope.launch {
+            currentBookId
+                .filterNotNull()
+                .flatMapLatest { repository.observeHighlights(it) }
+                .catch { emit(emptyList()) }
+                .collect { list -> _state.update { it.copy(highlights = list) } }
         }
         viewModelScope.launch {
             settings.settings.collect { user ->
@@ -143,8 +156,12 @@ class ReaderViewModel(
                 pageZoom = emptyMap(),
                 trueBlack = user.amoled,
                 wrongPassword = false,
+                selection = null,
+                search = SearchState(),
+                editingHighlightId = null,
             )
         }
+        searchJob?.cancel()
         _jumps.value = ReaderJump(restored.page, restored.offset)
         if (book != null) {
             repository.touchOpened(book.id)
@@ -216,8 +233,14 @@ class ReaderViewModel(
         repository.savePosition(bookId, position)
     }
 
-    fun jumpTo(page: Int) {
-        _jumps.value = ReaderJump(page.coerceIn(0, (_state.value.pageCount - 1).coerceAtLeast(0)), 0f)
+    fun jumpTo(page: Int) = jumpTo(page, 0f)
+
+    /** Scrolls to [page] with [offset] (fraction of the page height) near the top. */
+    fun jumpTo(page: Int, offset: Float) {
+        _jumps.value = ReaderJump(
+            page = page.coerceIn(0, (_state.value.pageCount - 1).coerceAtLeast(0)),
+            offset = offset.coerceIn(0f, 1f),
+        )
     }
 
     fun jumpConsumed() {
@@ -271,8 +294,193 @@ class ReaderViewModel(
 
     fun closeBookmarkEditor() = _state.update { it.copy(editingBookmarkId = null) }
 
+    // ---- Search (PRD F6) ------------------------------------------------------------
+
+    fun openSearch() = _state.update { it.copy(search = it.search.copy(open = true), chromeVisible = true) }
+
+    /** Closing the field drops the results and stops a running PDFium search. */
+    fun closeSearch() {
+        searchJob?.cancel()
+        searchJob = null
+        _state.update { it.copy(search = SearchState()) }
+    }
+
+    fun setSearchQuery(query: String) {
+        _state.update {
+            it.copy(search = it.search.copy(query = query, hits = emptyList(), current = -1, running = query.isNotBlank()))
+        }
+        restartSearch()
+    }
+
+    fun setSearchMatchCase(matchCase: Boolean) {
+        _state.update { it.copy(search = it.search.copy(matchCase = matchCase)) }
+        restartSearch()
+    }
+
+    fun searchNext() = stepSearch(1)
+
+    fun searchPrev() = stepSearch(-1)
+
+    private fun restartSearch() {
+        searchJob?.cancel()
+        searchJob = null
+        val search = _state.value.search
+        if (!search.open || search.query.isBlank()) return
+        searchJob = viewModelScope.launch {
+            delay(SEARCH_DEBOUNCE_MS)
+            runSearch(search.query, search.matchCase)
+        }
+    }
+
+    /**
+     * Streams the document's matches, appending them as they arrive. The first match on or
+     * after the current page is shown right away; if the document has none after it, the first
+     * match wraps into view when the search ends.
+     */
+    private suspend fun runSearch(query: String, matchCase: Boolean) {
+        val open = session ?: return
+        val startedOn = _state.value.currentPage
+        val hits = mutableListOf<SearchHit>()
+        var jumped = false
+        try {
+            open.search(query, matchCase).collect { hit ->
+                hits += hit
+                val snapshot = hits.toList()
+                var current = _state.value.search.current
+                if (!jumped && hit.page >= startedOn) {
+                    jumped = true
+                    current = snapshot.lastIndex
+                }
+                _state.update { it.copy(search = it.search.copy(hits = snapshot, current = current)) }
+                if (!jumped) return@collect
+                if (_state.value.search.current == snapshot.lastIndex) jumpToHit(hit)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            _state.update { it.copy(search = it.search.copy(running = false)) }
+        }
+        if (!jumped && hits.isNotEmpty()) {
+            _state.update { it.copy(search = it.search.copy(current = 0)) }
+            jumpToHit(hits.first())
+        }
+    }
+
+    private fun stepSearch(delta: Int) {
+        val search = _state.value.search
+        val next = SelectionMath.cycle(search.current, search.count, delta)
+        if (next < 0) return
+        _state.update { it.copy(search = it.search.copy(current = next)) }
+        search.hits.getOrNull(next)?.let(::jumpToHit)
+    }
+
+    private fun jumpToHit(hit: SearchHit) {
+        val top = hit.rects.minOfOrNull { it.top } ?: 0f
+        jumpTo(hit.page, (top - HIT_TOP_PADDING).coerceIn(0f, 1f))
+    }
+
+    // ---- Selection and highlights (PRD F7) -----------------------------------------
+
+    /** Long press: selects the word under the finger, with handles at both ends. */
+    fun beginSelection(page: Int, x: Float, y: Float) {
+        val open = session ?: return
+        viewModelScope.launch {
+            val index = open.charIndexAt(page, x, y)
+            if (index < 0) {
+                clearSelection()
+                return@launch
+            }
+            val text = open.text(page)
+            val word = SelectionMath.wordAt(text, index)
+            if (word.isEmpty()) {
+                clearSelection()
+                return@launch
+            }
+            val selection = selectionFor(open, page, word.first, word.last)
+            _state.update {
+                it.copy(selection = selection, search = it.search.copy(open = false), editingHighlightId = null)
+            }
+        }
+    }
+
+    /** Drags the start handle: the anchor moves, the focus stays. */
+    fun dragSelectionStart(page: Int, x: Float, y: Float) = extendSelection(page, anchorMoves = true, x = x, y = y)
+
+    /** Drags the end handle: the focus moves, the anchor stays. */
+    fun dragSelectionEnd(page: Int, x: Float, y: Float) = extendSelection(page, anchorMoves = false, x = x, y = y)
+
+    private fun extendSelection(page: Int, anchorMoves: Boolean, x: Float, y: Float) {
+        val open = session ?: return
+        val selection = _state.value.selection ?: return
+        if (selection.page != page) return
+        viewModelScope.launch {
+            val index = open.charIndexAt(page, x, y)
+            if (index < 0) return@launch
+            val anchor = if (anchorMoves) index else selection.anchor
+            val focus = if (anchorMoves) selection.focus else index
+            val updated = selectionFor(open, page, anchor, focus) ?: return@launch
+            _state.update { it.copy(selection = updated) }
+        }
+    }
+
+    private suspend fun selectionFor(open: PdfSession, page: Int, anchor: Int, focus: Int): TextSelection? {
+        val text = open.text(page)
+        val span = SelectionMath.span(anchor, focus, text.length)
+        if (span.isEmpty()) return null
+        val rects = open.rects(page, span.first, span.last - span.first + 1)
+        return TextSelection(
+            page = page,
+            anchor = span.first,
+            focus = span.last,
+            rects = rects,
+            text = SelectionMath.snippet(text, span),
+        )
+    }
+
+    fun clearSelection() = _state.update { it.copy(selection = null) }
+
+    /** Saves the current selection in [colorIndex] (PRD F7); library books only. */
+    fun addHighlight(colorIndex: Int) {
+        val selection = _state.value.selection ?: return
+        val bookId = currentBookId.value ?: return
+        viewModelScope.launch {
+            repository.addHighlight(
+                bookId = bookId,
+                page = selection.page,
+                colorIndex = colorIndex,
+                rects = selection.rects,
+                snippet = selection.text,
+                note = null,
+            )
+            _state.update { it.copy(selection = null) }
+        }
+    }
+
+    fun openHighlightEditor(highlight: HighlightEntity) =
+        _state.update { it.copy(editingHighlightId = highlight.id, selection = null) }
+
+    fun closeHighlightEditor() = _state.update { it.copy(editingHighlightId = null) }
+
+    fun setHighlightColor(id: String, colorIndex: Int) = viewModelScope.launch {
+        repository.setHighlightColor(id, colorIndex)
+    }
+
+    fun setHighlightNote(id: String, note: String?) = viewModelScope.launch {
+        repository.setHighlightNote(id, note)
+    }
+
+    fun deleteHighlight(id: String) = viewModelScope.launch { repository.deleteHighlight(id) }
+
+    /** Scrolls to a saved highlight, with a little context above it. */
+    fun jumpToHighlight(highlight: HighlightEntity) {
+        val rects = HighlightRects.decode(highlight.rectsJson)
+        val top = rects.minOfOrNull { it.top } ?: 0f
+        jumpTo(highlight.page.toInt(), (top - HIT_TOP_PADDING).coerceIn(0f, 1f))
+    }
+
     override fun onCleared() {
         flush()
+        searchJob?.cancel()
         val open = session
         session = null
         _renderer.value?.clear()
@@ -284,6 +492,10 @@ class ReaderViewModel(
 
     companion object {
         const val SAVE_DEBOUNCE_MS = 1_000L
+        const val SEARCH_DEBOUNCE_MS = 250L
+
+        /** How much of the page stays above a jump target so the hit is not glued to the top. */
+        private const val HIT_TOP_PADDING = 0.1f
 
         private fun String.toReadingMode(): ReadingMode? =
             ReadingMode.entries.firstOrNull { it.name == this }
@@ -298,6 +510,7 @@ class ReaderViewModel(
                     repository = ReaderRepository(
                         books = container.database.bookDao(),
                         bookmarks = container.database.bookmarkDao(),
+                        highlights = container.database.highlightDao(),
                         engine = container.pdfEngine,
                         saf = container.safClient,
                     ),

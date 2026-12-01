@@ -6,11 +6,16 @@ import com.qomarhsn.pdfshelf.core.database.BookmarkEntity
 import com.qomarhsn.pdfshelf.core.database.FakeBookmarkDao
 import com.qomarhsn.pdfshelf.core.database.FakeBookDao
 import com.qomarhsn.pdfshelf.core.database.FakeDb
+import com.qomarhsn.pdfshelf.core.database.FakeHighlightDao
+import com.qomarhsn.pdfshelf.core.database.HighlightEntity
+import com.qomarhsn.pdfshelf.core.database.HighlightRects
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
 import com.qomarhsn.pdfshelf.core.datastore.SettingsRepository
 import com.qomarhsn.pdfshelf.core.pdf.OpenOutcome
+import com.qomarhsn.pdfshelf.core.pdf.PageRect
 import com.qomarhsn.pdfshelf.core.pdf.PdfOutlineEntry
 import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
+import com.qomarhsn.pdfshelf.core.pdf.SearchHit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -93,7 +98,13 @@ class ReaderViewModelTest {
     private val saved: List<Pair<String, ReaderPosition>>
         get() = bookDao.positionWrites.map { (id, page, offset) -> id to ReaderPosition(page, offset) }
 
-    private fun repository() = ReaderRepository(bookDao, FakeBookmarkDao(db), engine, now = { now })
+    private fun repository() = ReaderRepository(
+        books = bookDao,
+        bookmarks = FakeBookmarkDao(db),
+        highlights = FakeHighlightDao(db),
+        engine = engine,
+        now = { now },
+    )
 
     private fun settings(): SettingsRepository = SettingsRepository(
         PreferenceDataStoreFactory.create(produceFile = { File(tmp.newFolder(), "test.preferences_pb") }),
@@ -322,6 +333,214 @@ class ReaderViewModelTest {
         assertTrue(vm.state.value.night)
         vm.setKeepScreenOn(true)
         assertTrue(vm.awaitState { it.keepScreenOn }.keepScreenOn)
+    }
+
+    // ---- M5: search (PRD F6) -------------------------------------------------------
+
+    private fun hit(page: Int, start: Int = 0) = SearchHit(
+        page = page,
+        start = start,
+        length = 3,
+        rects = listOf(PageRect(0.1f, 0.4f, 0.4f, 0.45f)),
+    )
+
+    @Test
+    fun `search streams hits, jumps past the current page and next prev wrap`() = runTest(dispatcher) {
+        book("b1")
+        val session = FakePdfSession(searchHits = listOf(hit(1), hit(4), hit(8)))
+        engine.outcomes += OpenOutcome.Opened(session)
+        val vm = viewModel("b1")
+        vm.awaitPhase(ReaderPhase.READY)
+        vm.jumpConsumed()
+        vm.updatePosition(ReaderPosition(4, 0f))
+        runCurrent()
+
+        vm.openSearch()
+        vm.setSearchQuery("pdf")
+        advanceTimeBy(ReaderViewModel.SEARCH_DEBOUNCE_MS + 1)
+        runCurrent()
+
+        val state = vm.awaitState { !it.search.running && it.search.count == 3 }
+        assertEquals("first hit at or after the current page", 1, state.search.current)
+        assertEquals(4, state.search.currentHit?.page)
+        assertEquals(4, vm.jumps.value?.page)
+        assertEquals(listOf("pdf" to false), session.searches)
+
+        vm.searchNext()
+        assertEquals(2, vm.state.value.search.current)
+        assertEquals(8, vm.jumps.value?.page)
+        vm.searchNext()
+        assertEquals("next wraps to the first hit", 0, vm.state.value.search.current)
+        vm.searchPrev()
+        assertEquals("prev wraps back to the last hit", 2, vm.state.value.search.current)
+
+        vm.setSearchMatchCase(true)
+        advanceTimeBy(ReaderViewModel.SEARCH_DEBOUNCE_MS + 1)
+        runCurrent()
+        vm.awaitState { it.search.matchCase && !it.search.running }
+        assertEquals(listOf("pdf" to false, "pdf" to true), session.searches)
+    }
+
+    @Test
+    fun `search debounces typing and closing drops the results`() = runTest(dispatcher) {
+        book("b1")
+        val session = FakePdfSession(searchHits = listOf(hit(0)))
+        engine.outcomes += OpenOutcome.Opened(session)
+        val vm = viewModel("b1")
+        vm.awaitPhase(ReaderPhase.READY)
+
+        vm.openSearch()
+        vm.setSearchQuery("p")
+        vm.setSearchQuery("pd")
+        vm.setSearchQuery("pdf")
+        advanceTimeBy(ReaderViewModel.SEARCH_DEBOUNCE_MS + 1)
+        runCurrent()
+        vm.awaitState { !it.search.running && it.search.count == 1 }
+        assertEquals("only the last query runs", listOf("pdf" to false), session.searches)
+
+        vm.closeSearch()
+        val closed = vm.state.value.search
+        assertFalse(closed.open)
+        assertEquals(0, closed.count)
+        assertEquals(-1, closed.current)
+        assertEquals("search field starts empty when reopened", "", closed.query)
+    }
+
+    @Test
+    fun `a search with no hits past the current page wraps to the first hit at the end`() = runTest(dispatcher) {
+        book("b1")
+        val session = FakePdfSession(searchHits = listOf(hit(0), hit(2)))
+        engine.outcomes += OpenOutcome.Opened(session)
+        val vm = viewModel("b1")
+        vm.awaitPhase(ReaderPhase.READY)
+        vm.jumpConsumed()
+        vm.updatePosition(ReaderPosition(10, 0f))
+        runCurrent()
+
+        vm.openSearch()
+        vm.setSearchQuery("pdf")
+        advanceTimeBy(ReaderViewModel.SEARCH_DEBOUNCE_MS + 1)
+        runCurrent()
+
+        val state = vm.awaitState { !it.search.running && it.search.count == 2 }
+        assertEquals("wrapped to the first hit", 0, state.search.current)
+        assertEquals(0, vm.jumps.value?.page)
+    }
+
+    // ---- M5: selection and highlights (PRD F7) -------------------------------------
+
+    private fun selectableSession(text: String = "The quick brown fox") = FakePdfSession(
+        sizeList = listOf(PdfPageSize(200, 100)),
+        pageTexts = listOf(text),
+        selectionRects = { _, _, _ -> listOf(PageRect(0.1f, 0.2f, 0.5f, 0.25f)) },
+        hitTest = { _, x, _ -> if (x < 0.5f) 6 else 18 },
+    )
+
+    @Test
+    fun `long press selects a word and the handles extend it`() = runTest(dispatcher) {
+        book("b1")
+        engine.outcomes += OpenOutcome.Opened(selectableSession())
+        val vm = viewModel("b1")
+        vm.awaitPhase(ReaderPhase.READY)
+
+        vm.beginSelection(page = 0, x = 0.2f, y = 0.2f)
+        val selection = vm.awaitState { it.selection != null }.selection ?: error("no selection")
+        assertEquals("quick", selection.text)
+        assertEquals(4..8, selection.range)
+        assertEquals(0, selection.page)
+        assertEquals(listOf(PageRect(0.1f, 0.2f, 0.5f, 0.25f)), selection.rects)
+        assertTrue(vm.state.value.canHighlight)
+
+        vm.dragSelectionEnd(0, x = 0.9f, y = 0.2f)
+        val extended = vm.awaitState { it.selection?.focus == 18 }.selection ?: error("no selection")
+        assertEquals("quick brown fox", extended.text)
+        assertEquals(4..18, extended.range)
+
+        vm.dragSelectionStart(0, x = 0.2f, y = 0.2f)
+        val trimmed = vm.awaitState { it.selection?.anchor == 6 }.selection ?: error("no selection")
+        assertEquals("ick brown fox", trimmed.text)
+        assertEquals(6..18, trimmed.range)
+        assertTrue(trimmed.rects.isNotEmpty())
+
+        vm.clearSelection()
+        assertNull(vm.state.value.selection)
+        assertFalse(vm.state.value.canHighlight)
+    }
+
+    @Test
+    fun `a selection is stored with normalized rects and can be recolored, noted and deleted`() = runTest(dispatcher) {
+        book("b1")
+        engine.outcomes += OpenOutcome.Opened(selectableSession())
+        val vm = viewModel("b1")
+        vm.awaitPhase(ReaderPhase.READY)
+
+        vm.beginSelection(page = 0, x = 0.2f, y = 0.2f)
+        vm.awaitState { it.selection != null }
+        vm.dragSelectionEnd(0, x = 0.9f, y = 0.2f)
+        vm.awaitState { it.selection?.text == "quick brown fox" }
+
+        vm.addHighlight(colorIndex = 2)
+        val stored = vm.awaitState { it.highlights.size == 1 }.highlights.single()
+        assertEquals(0L, stored.page)
+        assertEquals(2, stored.colorIndex)
+        assertEquals("quick brown fox", stored.textSnippet)
+        assertNull(stored.note)
+        assertEquals(
+            listOf(PageRect(0.1f, 0.2f, 0.5f, 0.25f)),
+            HighlightRects.decode(stored.rectsJson),
+        )
+        assertNull("the selection is consumed by the highlight", vm.state.value.selection)
+
+        vm.setHighlightColor(stored.id, 4)
+        vm.setHighlightNote(stored.id, "  worth a reread  ")
+        val edited = vm.awaitState {
+            it.highlights.singleOrNull()?.let { row -> row.colorIndex == 4 && row.note == "worth a reread" } == true
+        }.highlights.single()
+        assertEquals(4, edited.colorIndex)
+        assertEquals("notes are trimmed", "worth a reread", edited.note)
+
+        vm.deleteHighlight(stored.id)
+        vm.awaitState { it.highlights.isEmpty() }
+    }
+
+    @Test
+    fun `highlights are reloaded when the reader opens again`() = runTest(dispatcher) {
+        book("b1")
+        db.highlights.value += HighlightEntity(
+            id = "h1",
+            bookId = "b1",
+            page = 4,
+            colorIndex = 1,
+            rectsJson = HighlightRects.encode(listOf(PageRect(0.2f, 0.4f, 0.6f, 0.45f))),
+            textSnippet = "saved before the restart",
+            note = null,
+            createdAt = 5,
+        )
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession())
+        val vm = viewModel("b1")
+        vm.awaitPhase(ReaderPhase.READY)
+        val reloaded = vm.awaitState { it.highlights.size == 1 }
+        assertEquals(4, reloaded.highlights.single().page.toInt())
+
+        vm.jumpToHighlight(reloaded.highlights.single())
+        val jump = vm.jumps.value ?: error("no jump")
+        assertEquals(4, jump.page)
+        assertEquals(0.3f, jump.offset, 0.001f)
+    }
+
+    @Test
+    fun `external documents cannot save highlights`() = runTest(dispatcher) {
+        engine.outcomes += OpenOutcome.Opened(selectableSession())
+        val vm = viewModel(bookId = null, uri = "content://external/doc.pdf")
+        vm.awaitPhase(ReaderPhase.READY)
+
+        vm.beginSelection(page = 0, x = 0.2f, y = 0.2f)
+        vm.awaitState { it.selection != null }
+        assertFalse(vm.state.value.canHighlight)
+        vm.addHighlight(colorIndex = 0)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.highlights.isEmpty())
+        assertTrue("the selection stays so the user can copy it", vm.state.value.selection != null)
     }
 
     @Test

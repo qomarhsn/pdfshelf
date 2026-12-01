@@ -19,6 +19,9 @@ class FakeDb {
     /** Bookmarks as a hot flow so observers see later changes, like a Room flow would. */
     val bookmarks = MutableStateFlow<List<BookmarkEntity>>(emptyList())
 
+    /** Highlights, same hot-flow behaviour as bookmarks. */
+    val highlights = MutableStateFlow<List<HighlightEntity>>(emptyList())
+
     fun newBook(
         id: String,
         uri: String = "content://example/$id.pdf",
@@ -290,5 +293,31 @@ class FakeBookmarkDao(private val db: FakeDb) : BookmarkDao {
 
     override suspend fun setLabel(id: String, label: String?) {
         db.bookmarks.value = db.bookmarks.value.map { if (it.id == id) it.copy(label = label) else it }
+    }
+}
+
+class FakeHighlightDao(private val db: FakeDb) : HighlightDao {
+    override suspend fun insert(highlight: HighlightEntity) {
+        db.highlights.value = db.highlights.value.filterNot { it.id == highlight.id } + highlight
+    }
+
+    override suspend fun update(highlight: HighlightEntity) {
+        db.highlights.value = db.highlights.value.map { if (it.id == highlight.id) highlight else it }
+    }
+
+    override suspend fun delete(id: String) {
+        db.highlights.value = db.highlights.value.filterNot { it.id == id }
+    }
+
+    override suspend fun setColor(id: String, colorIndex: Int) {
+        db.highlights.value = db.highlights.value.map { if (it.id == id) it.copy(colorIndex = colorIndex) else it }
+    }
+
+    override suspend fun setNote(id: String, note: String?) {
+        db.highlights.value = db.highlights.value.map { if (it.id == id) it.copy(note = note) else it }
+    }
+
+    override fun observeForBook(bookId: String): Flow<List<HighlightEntity>> = db.highlights.map { all ->
+        all.filter { it.bookId == bookId }.sortedWith(compareBy({ it.page }, { it.createdAt }))
     }
 }

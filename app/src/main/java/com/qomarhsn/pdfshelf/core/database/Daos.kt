@@ -235,6 +235,12 @@ interface HighlightDao {
     @Query("DELETE FROM highlights WHERE id = :id")
     suspend fun delete(id: String)
 
+    @Query("UPDATE highlights SET colorIndex = :colorIndex WHERE id = :id")
+    suspend fun setColor(id: String, colorIndex: Int)
+
+    @Query("UPDATE highlights SET note = :note WHERE id = :id")
+    suspend fun setNote(id: String, note: String?)
+
     @Query("SELECT * FROM highlights WHERE bookId = :bookId ORDER BY page ASC, createdAt ASC")
     fun observeForBook(bookId: String): Flow<List<HighlightEntity>>
 }

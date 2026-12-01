@@ -1,9 +1,13 @@
 package com.qomarhsn.pdfshelf.feature.reader
 
+import androidx.compose.runtime.Immutable
 import com.qomarhsn.pdfshelf.core.database.BookmarkEntity
+import com.qomarhsn.pdfshelf.core.database.HighlightEntity
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
+import com.qomarhsn.pdfshelf.core.pdf.PageRect
 import com.qomarhsn.pdfshelf.core.pdf.PdfOutlineEntry
 import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
+import com.qomarhsn.pdfshelf.core.pdf.SearchHit
 
 /** Lifecycle of an open attempt; the screen shows exactly one of these. */
 enum class ReaderPhase { LOADING, PASSWORD, MISSING, CORRUPT, READY }
@@ -19,6 +23,36 @@ enum class LibraryAdd { NONE, ADDING, ADDED, FAILED }
 
 /** A scroll request the UI must honour once: initial restore, outline/bookmark/jump/scrubber. */
 data class ReaderJump(val page: Int, val offset: Float)
+
+/**
+ * A text selection being made (PRD F7). [anchor] is where the long press landed and [focus]
+ * follows the dragged handle; [rects] and [text] describe the span between them, in page
+ * fractions of the shown page.
+ */
+@Immutable
+data class TextSelection(
+    val page: Int,
+    val anchor: Int,
+    val focus: Int,
+    val rects: List<PageRect>,
+    val text: String,
+) {
+    val range: IntRange get() = SelectionMath.span(anchor, focus, Int.MAX_VALUE)
+}
+
+/** In-PDF search state (PRD F6): the field, the query it ran, hits and which one is active. */
+@Immutable
+data class SearchState(
+    val open: Boolean = false,
+    val query: String = "",
+    val matchCase: Boolean = false,
+    val hits: List<SearchHit> = emptyList(),
+    val current: Int = -1,
+    val running: Boolean = false,
+) {
+    val count: Int get() = hits.size
+    val currentHit: SearchHit? get() = hits.getOrNull(current)
+}
 
 data class ReaderUiState(
     val phase: ReaderPhase = ReaderPhase.LOADING,
@@ -40,10 +74,15 @@ data class ReaderUiState(
     val keepScreenOn: Boolean = false,
     val outline: List<PdfOutlineEntry> = emptyList(),
     val bookmarks: List<BookmarkEntity> = emptyList(),
+    val highlights: List<HighlightEntity> = emptyList(),
     val chromeVisible: Boolean = true,
     val sheet: ReaderSheet? = null,
     /** Bookmark whose label dialog is open. */
     val editingBookmarkId: String? = null,
+    /** Highlight whose color/note dialog is open. */
+    val editingHighlightId: String? = null,
+    val selection: TextSelection? = null,
+    val search: SearchState = SearchState(),
     val wrongPassword: Boolean = false,
 ) {
     val currentPage: Int get() = position.page
@@ -51,4 +90,9 @@ data class ReaderUiState(
     val currentBookmarked: Boolean get() = bookmarks.any { it.page.toInt() == currentPage }
 
     val hasOutline: Boolean get() = outline.isNotEmpty()
+
+    /** Highlights can only be saved for a library book, and only while a selection exists. */
+    val canHighlight: Boolean get() = inLibrary && selection != null
+
+    fun highlightsOn(page: Int): List<HighlightEntity> = highlights.filter { it.page == page.toLong() }
 }

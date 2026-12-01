@@ -9,6 +9,26 @@ plugins {
 }
 
 /**
+ * The release version, bumped per release (semver). Everything version-related derives from this
+ * one constant: [versionCodeFrom] maps it to the integer code, so versionName and versionCode can
+ * never drift apart. The mapping (major*100 + minor*10 + patch, so 1.0.0 -> 100, 1.0.1 -> 101,
+ * 1.1.0 -> 110, 2.0.0 -> 200) requires single-digit minor and patch components — documented in
+ * README.md and AGENTS.md.
+ */
+val pdfshelfVersionName = "1.0.0"
+
+fun versionCodeFrom(versionName: String): Int {
+    val message =
+        "versionName must be MAJOR.MINOR.PATCH with a single-digit minor and patch, got \"$versionName\""
+    val parts = versionName.split('.')
+    require(parts.size == 3) { message }
+    val numbers = parts.map { it.toIntOrNull() ?: throw IllegalArgumentException(message) }
+    val (major, minor, patch) = numbers
+    require(major >= 0 && minor in 0..9 && patch in 0..9) { message }
+    return major * 100 + minor * 10 + patch
+}
+
+/**
  * Release signing (ARCHITECTURE, Build and release: keys never live in the repo). With the four
  * `pdfshelf.*` Gradle properties present (user-level gradle.properties or CI secrets) the release
  * build is signed with the project key under schemes v2 + v3: minSdk 26 devices verify v2, v3
@@ -52,8 +72,8 @@ android {
         applicationId = "com.qomarhsn.pdfshelf"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = versionCodeFrom(pdfshelfVersionName)
+        versionName = pdfshelfVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

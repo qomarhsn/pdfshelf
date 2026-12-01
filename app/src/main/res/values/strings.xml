@@ -30,7 +30,7 @@
     <string name="cd_edit_book">Edit book</string>
 
     <!-- Library home -->
-    <string name="library_empty">No books on this shelf yet. Add PDFs to start your library.</string>
+    <string name="library_empty">No books yet. Add PDFs to start your library.</string>
     <string name="library_no_shelves">Create a shelf to group your books.</string>
     <string name="library_load_failed">The library could not be loaded.</string>
     <string name="section_continue">Continue reading</string>

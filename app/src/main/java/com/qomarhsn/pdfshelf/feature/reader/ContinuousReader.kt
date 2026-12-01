@@ -111,10 +111,12 @@ fun ContinuousReader(
         // Report the exact restore recipe while scrolling (layout pixels, so zoom-independent).
         LaunchedEffect(listState) {
             snapshotFlow {
-                listState.layoutInfo.visibleItemsInfo.firstOrNull()?.let { Triple(it.index, it.offset, it.size) }
-            }.collect { first ->
-                if (first != null) {
-                    onPosition(ReaderGeometry.positionOf(VisibleItem(first.first, first.second, first.third)))
+                val info = listState.layoutInfo.visibleItemsInfo.map { VisibleItem(it.index, it.offset, it.size) }
+                // At the end of the document the last page is the current one (ReaderGeometry).
+                ReaderGeometry.currentItem(info, listState.canScrollForward, listState.canScrollBackward)
+            }.collect { anchor ->
+                if (anchor != null) {
+                    onPosition(ReaderGeometry.positionOf(anchor))
                 }
             }
         }

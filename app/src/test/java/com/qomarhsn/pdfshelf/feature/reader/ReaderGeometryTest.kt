@@ -32,6 +32,34 @@ class ReaderGeometryTest {
     }
 
     @Test
+    fun midListTheCurrentItemIsTheTopmostVisibleOne() {
+        val items = listOf(VisibleItem(7, -200, 1000), VisibleItem(8, 800, 1000))
+        assertEquals(items.first(), ReaderGeometry.currentItem(items, canScrollForward = true, canScrollBackward = true))
+    }
+
+    @Test
+    fun atTheEndOfTheDocumentTheLastPageIsCurrent() {
+        // A4-style pages at fit width are shorter than the viewport, so the maximally-scrolled
+        // list shows the tail of page 4998 above the whole last page — the label must still say
+        // page 4999 (zero-based), i.e. "5000 / 5000", not the peeking "4999 / 5000".
+        val items = listOf(VisibleItem(4998, -900, 1018), VisibleItem(4999, 118, 1018))
+        assertEquals(items.last(), ReaderGeometry.currentItem(items, canScrollForward = false, canScrollBackward = true))
+        // Its restore recipe is "top of the page", which LazyColumn clamps to the same view.
+        assertEquals(ReaderPosition(4999, 0f), ReaderGeometry.positionOf(items.last()))
+    }
+
+    @Test
+    fun aDocumentThatFitsTheViewportWholeIsCurrentAtItsStart() {
+        val items = listOf(VisibleItem(0, 0, 800), VisibleItem(1, 800, 800))
+        assertEquals(items.first(), ReaderGeometry.currentItem(items, canScrollForward = false, canScrollBackward = false))
+    }
+
+    @Test
+    fun noVisibleItemsMeansNoCurrentItem() {
+        assertNull(ReaderGeometry.currentItem(emptyList(), canScrollForward = false, canScrollBackward = false))
+    }
+
+    @Test
     fun positionIsFirstVisibleItemPlusFractionOfItsHeight() {
         val position = ReaderGeometry.positionOf(VisibleItem(4, -250, 1000))
         assertEquals(ReaderPosition(page = 4, offset = 0.25f), position)

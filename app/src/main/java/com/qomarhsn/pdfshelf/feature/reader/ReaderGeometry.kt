@@ -28,6 +28,22 @@ object ReaderGeometry {
             ?: items.lastOrNull()?.index
     }
 
+    /**
+     * The item whose page the reader reports as current: the topmost visible one — unless the
+     * list is scrolled to the very end of the document, where the final page can never reach the
+     * top, the tail of the previous page still peeks in, and the reader is on the LAST page (the
+     * jump-to-page label must read "5000 / 5000", not the peeking "4999 / 5000"). A document that
+     * fits the viewport whole is read at its start. The returned item feeds [positionOf], whose
+     * recipe ("index + scrolled fraction") restores exactly for both anchors.
+     */
+    fun currentItem(items: List<VisibleItem>, canScrollForward: Boolean, canScrollBackward: Boolean): VisibleItem? =
+        when {
+            items.isEmpty() -> null
+            canScrollForward -> items.first()
+            canScrollBackward -> items.last()
+            else -> items.first()
+        }
+
     /** Exact restore recipe: first visible item plus how far it has scrolled (fraction of its height). */
     fun positionOf(first: VisibleItem): ReaderPosition {
         if (first.size <= 0 || first.offset >= 0) return ReaderPosition(first.index, 0f)

@@ -77,6 +77,19 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Per-ABI APKs for direct download plus a universal fallback (all listed in the README).
+    // Splits deliberately share the versionCode: they are sideloaded, never delta-patched by a
+    // store, and F-Droid builds its own APKs from source (so store-style ABI code offsets would
+    // only confuse the versioning scheme documented in README.md / AGENTS.md).
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
     buildTypes {
         release {
             // R8 shrinking + resource shrinking (ARCHITECTURE, Build and release). Keep rules
@@ -133,32 +146,43 @@ val allowedPermissions = setOf(
 )
 
 /**
- * Configures a task that verifies the merged manifest of [variant] once it exists. The check is
- * inlined in the task action: the configuration cache cannot serialize script-level references.
+ * Configures a task that verifies every merged manifest of [variant] once they exist (with ABI
+ * splits on, each split — and "universal" — has its own merged manifest). The check is inlined
+ * in the task action: the configuration cache cannot serialize script-level references.
  */
 fun Task.verifyManifestPermissions(variant: String) {
     val capitalized = variant.replaceFirstChar { it.uppercase() }
-    val mergedManifest = layout.buildDirectory.file("intermediates/merged_manifests/$variant/process${capitalized}Manifest/AndroidManifest.xml")
+    val mergedManifests = layout.buildDirectory.dir("intermediates/merged_manifests/$variant/process${capitalized}Manifest")
     val marker = layout.buildDirectory.file("intermediates/pdfshelf/checks/no-permissions-$variant.txt")
     val allowed = allowedPermissions.toList()
-    inputs.file(mergedManifest)
+    inputs.files(mergedManifests)
     outputs.file(marker)
     dependsOn("process${capitalized}Manifest")
     doLast {
-        val manifest = mergedManifest.get().asFile
         // Strip XML comments first so prose can never trip the match.
-        val text = manifest.readText().replace(Regex("<!--.*?-->"), "")
         val usesPermission = Regex("<uses-permission[^>]*android:name=\"([^\"]+)\"")
-        val requested = usesPermission.findAll(text).map { match -> match.groupValues[1] }.toList()
-        if ("android.permission.INTERNET" in requested) {
-            throw GradleException("Merged manifest contains the INTERNET permission. PDFshelf is offline-only.")
+        val manifests = mergedManifests.get().asFileTree
+            .matching { include("**/AndroidManifest.xml") }
+            .files
+            .sortedBy { it.path }
+        if (manifests.isEmpty()) {
+            throw GradleException("No merged manifest found for the $variant variant.")
         }
-        val unexpected = requested.filter { name -> allowed.none { name.endsWith(".$it") } }
-        if (unexpected.isNotEmpty()) {
-            throw GradleException(
-                "Merged manifest requests permissions outside the allowlist ($unexpected). " +
-                    "PDFshelf is offline and SAF-only (AGENTS.md rules 2 and 3).",
-            )
+        for (manifest in manifests) {
+            val text = manifest.readText().replace(Regex("<!--.*?-->"), "")
+            val requested = usesPermission.findAll(text).map { match -> match.groupValues[1] }.toList()
+            if ("android.permission.INTERNET" in requested) {
+                throw GradleException(
+                    "${manifest.absolutePath} contains the INTERNET permission. PDFshelf is offline-only.",
+                )
+            }
+            val unexpected = requested.filter { name -> allowed.none { name.endsWith(".$it") } }
+            if (unexpected.isNotEmpty()) {
+                throw GradleException(
+                    "${manifest.absolutePath} requests permissions outside the allowlist ($unexpected). " +
+                        "PDFshelf is offline and SAF-only (AGENTS.md rules 2 and 3).",
+                )
+            }
         }
         marker.get().asFile.apply { parentFile.mkdirs() }.writeText("ok\n")
     }

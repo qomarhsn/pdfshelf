@@ -16,7 +16,6 @@
     <string name="action_apply">Apply</string>
     <string name="action_done">Done</string>
     <string name="action_close">Close</string>
-    <string name="action_continue">Continue</string>
 
     <!-- Content descriptions -->
     <string name="cd_cover_placeholder">Book cover</string>
@@ -93,7 +92,6 @@
     <string name="book_action_rename">Rename</string>
     <string name="book_action_remove">Remove</string>
     <string name="book_action_relink">Relink file</string>
-    <string name="relink_pick_title">Pick the PDF for this book</string>
     <string name="relink_done">Book relinked.</string>
     <string name="relink_unreadable">That file could not be read. Try another copy.</string>
     <string name="relink_different">That is a different PDF. Pick the file this book was added from.</string>

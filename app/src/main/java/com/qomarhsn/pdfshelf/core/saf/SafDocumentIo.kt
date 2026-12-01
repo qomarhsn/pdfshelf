@@ -1,10 +1,10 @@
 package com.qomarhsn.pdfshelf.core.saf
 
 import android.content.ContentResolver
-import android.net.Uri
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import androidx.core.net.toUri
 import kotlinx.coroutines.withContext
 
 /**
@@ -27,7 +27,7 @@ class ContentResolverDocumentIo(
 
     override suspend fun readBytes(uri: String, maxBytes: Int): ByteArray? = withContext(ioDispatcher) {
         try {
-            resolver.openInputStream(Uri.parse(uri))?.use { input ->
+            resolver.openInputStream(uri.toUri())?.use { input ->
                 val buffer = ByteArray(maxBytes)
                 var offset = 0
                 while (offset < maxBytes) {
@@ -50,7 +50,7 @@ class ContentResolverDocumentIo(
 
     override suspend fun writeBytes(uri: String, bytes: ByteArray): Boolean = withContext(ioDispatcher) {
         try {
-            resolver.openOutputStream(Uri.parse(uri), "wt")?.use { output -> output.write(bytes) }
+            resolver.openOutputStream(uri.toUri(), "wt")?.use { output -> output.write(bytes) }
             true
         } catch (_: SecurityException) {
             false

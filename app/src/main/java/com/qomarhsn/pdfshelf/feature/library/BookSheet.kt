@@ -70,8 +70,8 @@ fun BookSheet(
     onRename: (title: String) -> Unit,
     onRemove: () -> Unit,
     onRelink: (uri: String) -> Unit,
-    relinkBusy: Boolean = false,
     modifier: Modifier = Modifier,
+    relinkBusy: Boolean = false,
 ) {
     var showRename by remember { mutableStateOf(false) }
     var showRemove by remember { mutableStateOf(false) }

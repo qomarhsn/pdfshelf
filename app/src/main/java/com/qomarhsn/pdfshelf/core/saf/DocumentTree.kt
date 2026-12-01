@@ -3,6 +3,7 @@ package com.qomarhsn.pdfshelf.core.saf
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import java.io.IOException
@@ -43,7 +44,7 @@ class ResolverDocumentTree(
 
     override fun persistTreePermission(treeUri: String): Boolean = try {
         resolver.takePersistableUriPermission(
-            Uri.parse(treeUri),
+            treeUri.toUri(),
             Intent.FLAG_GRANT_READ_URI_PERMISSION,
         )
         true
@@ -55,7 +56,7 @@ class ResolverDocumentTree(
 
     override suspend fun rootName(treeUri: String): String? = withContext(ioDispatcher) {
         try {
-            val tree = Uri.parse(treeUri)
+            val tree = treeUri.toUri()
             val rootId = DocumentsContract.getTreeDocumentId(tree)
             nameOf(DocumentsContract.buildDocumentUriUsingTree(tree, rootId))
         } catch (_: SecurityException) {
@@ -67,7 +68,7 @@ class ResolverDocumentTree(
 
     override suspend fun listPdfs(treeUri: String): List<TreePdf> = withContext(ioDispatcher) {
         val tree = try {
-            Uri.parse(treeUri)
+            treeUri.toUri()
         } catch (_: IllegalArgumentException) {
             return@withContext emptyList()
         }

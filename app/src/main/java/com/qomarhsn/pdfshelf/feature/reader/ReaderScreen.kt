@@ -237,7 +237,7 @@ fun ReaderScreen(
 }
 
 @Composable
-private fun ReaderPages(
+internal fun ReaderPages(
     renderer: PageRenderer,
     state: ReaderUiState,
     jumps: StateFlow<ReaderJump?>,
@@ -250,6 +250,7 @@ private fun ReaderPages(
     when (state.mode) {
         ReadingMode.CONTINUOUS -> ContinuousReader(
             renderer = renderer,
+            initialPosition = state.position,
             initialZoom = state.zoom,
             fit = state.fit,
             night = state.night,

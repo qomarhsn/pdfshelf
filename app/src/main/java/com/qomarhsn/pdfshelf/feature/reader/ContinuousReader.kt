@@ -50,10 +50,15 @@ private const val ZOOM_SETTLE_MS = 150L
  * by the zoom through a graphics layer, so a pinch never re-measures page items; the list's own
  * viewport shrinks by the zoom so it still composes exactly the pages on screen. The zoom is
  * screen-local while the gesture runs and reported up so rotation keeps it.
+ *
+ * [initialPosition] is where the list starts: the restored position on open and the current
+ * position when the reading mode switches, so the first report is that page and the saved
+ * resume is never replaced by page 1.
  */
 @Composable
 fun ContinuousReader(
     renderer: PageRenderer,
+    initialPosition: ReaderPosition,
     initialZoom: Float,
     fit: PageFit,
     night: Boolean,
@@ -87,7 +92,16 @@ fun ContinuousReader(
             snapshotFlow { zoom }.debounce(ZOOM_SETTLE_MS).collect { value = it }
         }
 
-        val listState = rememberLazyListState()
+        // Start on the current position (mode switch, rotation, first open): the list first
+        // lays out item 0 otherwise and reports page 0, which would clobber the saved position.
+        val startPage = initialPosition.page.coerceIn(0, (pageSizes.size - 1).coerceAtLeast(0))
+        val listState = rememberLazyListState(
+            initialFirstVisibleItemIndex = startPage,
+            initialFirstVisibleItemScrollOffset = ReaderGeometry.scrollOffsetPx(
+                initialPosition,
+                (baseSizes.getOrNull(startPage)?.height ?: 0) + gapPx,
+            ),
+        )
 
         // Report the exact restore recipe while scrolling (layout pixels, so zoom-independent).
         LaunchedEffect(listState) {

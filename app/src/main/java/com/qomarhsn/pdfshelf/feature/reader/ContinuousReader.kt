@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Gap below every page in the continuous list; items are page + gap layout pixels tall. */
@@ -142,6 +143,15 @@ fun ContinuousReader(
                     },
                     onTap = onTap,
                     onDoubleTap = { tap -> zoomAround(tap, if (zoom > 1f) 1f else ZoomMath.DOUBLE_TAP) },
+                    // Zoomed pages pan sideways with one finger; vertical drags stay with the list.
+                    onDrag = if (zoom > 1f) {
+                        { delta ->
+                            panX = (panX - delta.x.roundToInt()).coerceIn(0, maxPan(zoom))
+                            abs(delta.x) >= abs(delta.y)
+                        }
+                    } else {
+                        null
+                    },
                 ),
         ) {
             LazyColumn(

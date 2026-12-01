@@ -25,6 +25,7 @@ import com.qomarhsn.pdfshelf.core.pdf.TileMath
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filterNotNull
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -151,6 +152,20 @@ private fun PagedPage(
         null
     }
 
+    // A zoomed page pans freely; a fit-width page taller than the screen pans vertically
+    // only, so horizontal swipes still reach the pager.
+    val dragHandler: ((Offset) -> Boolean)? = when {
+        zoom > 1f -> ({ delta ->
+            pan = clampPan(pan - delta)
+            true
+        })
+        maxY > 0 -> ({ delta ->
+            pan = clampPan(pan - Offset(0f, delta.y))
+            abs(delta.y) >= abs(delta.x)
+        })
+        else -> null
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -162,7 +177,7 @@ private fun PagedPage(
                 },
                 onTap = onTap,
                 onDoubleTap = { tap -> zoomAround(tap, if (zoom > 1f) 1f else ZoomMath.DOUBLE_TAP) },
-                onDrag = if (zoom > 1f) ({ delta -> pan = clampPan(pan - delta) }) else null,
+                onDrag = dragHandler,
             ),
     ) {
         PageCanvas(

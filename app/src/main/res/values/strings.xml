@@ -227,6 +227,21 @@
     <string name="settings_keep_screen_on_support">Stops the screen from sleeping while a book is open.</string>
     <string name="settings_language">Language</string>
     <string name="settings_language_support">Choose PDFshelf’s language in system settings.</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_about_version">Version %1$s</string>
+    <string name="settings_about_licenses">Open-source licences</string>
+    <string name="settings_about_licenses_support">The licences of everything bundled in the app.</string>
+    <string name="license_pdfshelf_name">PDFshelf</string>
+    <string name="license_androidx_name">AndroidX and Jetpack Compose</string>
+    <string name="license_kotlin_name">Kotlin coroutines and serialization</string>
+    <string name="license_pdfiumandroidkt_name">PdfiumAndroidKt</string>
+    <string name="license_pdfium_name">PDFium (native engine)</string>
+    <string name="license_guava_name">Guava</string>
+    <string name="license_literata_name">Literata typeface</string>
+    <string name="license_label_gpl">GPL-3.0-or-later</string>
+    <string name="license_label_apache">Apache-2.0</string>
+    <string name="license_label_bsd">BSD-3-Clause</string>
+    <string name="license_label_ofl">SIL OFL 1.1</string>
 
     <!-- Backup and restore (PRD F10, UX screen 8) -->
     <string name="settings_section_backup">Backup and restore</string>

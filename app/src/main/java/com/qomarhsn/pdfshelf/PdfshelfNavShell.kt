@@ -29,6 +29,8 @@ import com.qomarhsn.pdfshelf.feature.books.BooksScreen
 import com.qomarhsn.pdfshelf.feature.category.CategoryScreen
 import com.qomarhsn.pdfshelf.feature.library.LibraryScreen
 import com.qomarhsn.pdfshelf.feature.reader.ReaderScreen
+import com.qomarhsn.pdfshelf.feature.settings.LicenseTextScreen
+import com.qomarhsn.pdfshelf.feature.settings.LicensesScreen
 import com.qomarhsn.pdfshelf.feature.settings.SettingsScreen
 import kotlinx.serialization.Serializable
 
@@ -40,6 +42,14 @@ data object BooksRoute
 
 @Serializable
 data object SettingsRoute
+
+/** The offline open-source licences list (PRD F12). */
+@Serializable
+data object LicensesRoute
+
+/** The full text of one licence, addressed by its registry id. */
+@Serializable
+data class LicenseTextRoute(val licenseId: String)
 
 /** One shelf, pushed on top of the shell (breadcrumbs walk back through ancestors). */
 @Serializable
@@ -138,7 +148,18 @@ fun PdfshelfNavShell(
             composable<BooksRoute> {
                 BooksScreen(onOpenReader = { bookId -> navController.navigate(ReaderRoute(bookId, null)) })
             }
-            composable<SettingsRoute> { SettingsScreen() }
+            composable<SettingsRoute> {
+                SettingsScreen(onOpenLicenses = { navController.navigate(LicensesRoute) })
+            }
+            composable<LicensesRoute> {
+                LicensesScreen(
+                    onOpenLicense = { id -> navController.navigate(LicenseTextRoute(id)) },
+                )
+            }
+            composable<LicenseTextRoute> { entry ->
+                val route = entry.toRoute<LicenseTextRoute>()
+                LicenseTextScreen(licenseId = route.licenseId, onBack = { navController.popBackStack() })
+            }
             composable<CategoryRoute> { entry ->
                 val route = entry.toRoute<CategoryRoute>()
                 CategoryScreen(

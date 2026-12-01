@@ -51,6 +51,7 @@ import com.qomarhsn.pdfshelf.R
 import com.qomarhsn.pdfshelf.core.datastore.LibraryViewMode
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
 import com.qomarhsn.pdfshelf.core.datastore.ThemeMode
+import com.qomarhsn.pdfshelf.core.ui.theme.PdfshelfTypography
 import com.qomarhsn.pdfshelf.feature.backup.BackupFlow
 import com.qomarhsn.pdfshelf.feature.backup.BackupNotice
 import com.qomarhsn.pdfshelf.feature.backup.BackupViewModel
@@ -64,7 +65,7 @@ import com.qomarhsn.pdfshelf.feature.backup.BackupViewModel
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(modifier: Modifier = Modifier) {
+fun SettingsScreen(modifier: Modifier = Modifier, onOpenLicenses: () -> Unit = {}) {
     val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory)
     val backupViewModel: BackupViewModel = viewModel(factory = BackupViewModel.Factory)
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -232,6 +233,19 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                     modifier = Modifier.clickable { openDocument.launch(BackupMimeTypes) },
                 )
             }
+            item {
+                SectionHeader(stringResource(R.string.settings_section_about))
+            }
+            item {
+                AboutBlock()
+            }
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_about_licenses)) },
+                    supportingContent = { Text(stringResource(R.string.settings_about_licenses_support)) },
+                    modifier = Modifier.clickable { onOpenLicenses() },
+                )
+            }
         }
     }
 
@@ -317,6 +331,27 @@ private fun SwitchRow(
             role = Role.Switch,
         ),
     )
+}
+
+/**
+ * App identity block: the name set in Literata (the one serif moment of the app, see
+ * .plan/UX.md) with the quiet version line under it.
+ */
+@Composable
+private fun AboutBlock(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val version = remember(context.packageName) {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+    }
+    Column(modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
+        Text(text = stringResource(R.string.app_name), style = PdfshelfTypography.titleLarge)
+        Text(
+            text = stringResource(R.string.settings_about_version, version),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 /** System screen for per-app languages (Android 13+). */

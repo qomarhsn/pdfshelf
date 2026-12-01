@@ -3,12 +3,16 @@ package com.qomarhsn.pdfshelf.feature.reader
 import android.graphics.Bitmap
 import com.qomarhsn.pdfshelf.core.pdf.BitmapCache
 import com.qomarhsn.pdfshelf.core.pdf.OpenOutcome
+import com.qomarhsn.pdfshelf.core.pdf.PageRect
 import com.qomarhsn.pdfshelf.core.pdf.PdfEngine
 import com.qomarhsn.pdfshelf.core.pdf.PdfOutlineEntry
 import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
 import com.qomarhsn.pdfshelf.core.pdf.PixelRegion
 import com.qomarhsn.pdfshelf.core.pdf.PdfSession
+import com.qomarhsn.pdfshelf.core.pdf.SearchHit
 import com.qomarhsn.pdfshelf.feature.library.TestBitmaps
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.asFlow
 
 /**
  * Scripted engine for JVM tests: every open() pops the next outcome and records the password;
@@ -27,11 +31,16 @@ class FakePdfEngine : PdfEngine {
 class FakePdfSession(
     private val sizeList: List<PdfPageSize> = List(12) { PdfPageSize(600, 800) },
     private val outlineEntries: List<PdfOutlineEntry> = emptyList(),
+    private val pageTexts: List<String> = sizeList.map { "" },
+    val searchHits: List<SearchHit> = emptyList(),
+    private val selectionRects: (page: Int, start: Int, length: Int) -> List<PageRect> = { _, _, _ -> emptyList() },
+    private val hitTest: (page: Int, x: Float, y: Float) -> Int = { _, _, _ -> -1 },
 ) : PdfSession {
     override val pageCount: Int = sizeList.size
     var isClosed = false
         private set
     val renders = mutableListOf<Int>()
+    val searches = mutableListOf<Pair<String, Boolean>>()
 
     override suspend fun pageSizes(): List<PdfPageSize> {
         check(!isClosed) { "session closed" }
@@ -45,6 +54,18 @@ class FakePdfSession(
     }
 
     override suspend fun outline(): List<PdfOutlineEntry> = outlineEntries
+
+    override fun search(query: String, matchCase: Boolean): Flow<SearchHit> {
+        searches += query to matchCase
+        return searchHits.asFlow()
+    }
+
+    override suspend fun text(index: Int): String = pageTexts.getOrNull(index).orEmpty()
+
+    override suspend fun rects(index: Int, start: Int, length: Int): List<PageRect> =
+        selectionRects(index, start, length)
+
+    override suspend fun charIndexAt(index: Int, x: Float, y: Float): Int = hitTest(index, x, y)
 
     override suspend fun close() {
         isClosed = true

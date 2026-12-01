@@ -5,15 +5,23 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import io.legere.pdfiumandroid.api.Bookmark
+import io.legere.pdfiumandroid.api.FindFlags
 import io.legere.pdfiumandroid.api.PdfPasswordException
+import io.legere.pdfiumandroid.suspend.FindResultKt
 import io.legere.pdfiumandroid.suspend.PdfDocumentKt
 import io.legere.pdfiumandroid.suspend.PdfPageKt
+import io.legere.pdfiumandroid.suspend.PdfTextPageKt
 import io.legere.pdfiumandroid.suspend.PdfiumCoreKt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
 import java.io.IOException
+import kotlin.math.roundToInt
 
 /**
  * PdfiumAndroidKt implementation of [PdfEngine] (M0 verdict, .plan/STATE.md). Every native call of
@@ -73,10 +81,21 @@ class PdfiumEngine(
         }
 
         private var closed = false
+        private var sizes: List<PdfPageSize>? = null
+
+        // Text pages are opened per call for search and are not kept: one text page alive is
+        // enough for the interactions that need it and keeps native memory flat.
 
         override suspend fun pageSizes(): List<PdfPageSize> = withContext(dispatcher) {
             ensureOpen()
-            document.getPageSizes(72).map { PdfPageSize(it.width, it.height) }
+            cachedSizes()
+        }
+
+        private suspend fun cachedSizes(): List<PdfPageSize> {
+            sizes?.let { return it }
+            val list = document.getPageSizes(72).map { PdfPageSize(it.width, it.height) }
+            sizes = list
+            return list
         }
 
         override suspend fun render(index: Int, widthPx: Int, heightPx: Int, region: PixelRegion?): Bitmap =
@@ -103,12 +122,133 @@ class PdfiumEngine(
             document.getTableOfContents().map { it.toEntry(level = 0) }
         }
 
+        override fun search(query: String, matchCase: Boolean): Flow<SearchHit> = flow {
+            if (query.isEmpty()) return@flow
+            val flags = if (matchCase) setOf(FindFlags.MatchCase) else emptySet()
+            for (page in 0 until pageCount) {
+                currentCoroutineContext().ensureActive()
+                val hits = withContext(dispatcher) { searchPage(page, query, flags) }
+                hits.forEach { emit(it) }
+            }
+        }
+
+        override suspend fun text(index: Int): String = withContext(dispatcher) {
+            ensureOpen()
+            val page = openPage(index) ?: return@withContext ""
+            val textPage = page.openTextPage() ?: return@withContext ""
+            try {
+                val count: Int = textPage.textPageCountChars() ?: 0
+                if (count <= 0) "" else textPage.textPageGetText(0, count).orEmpty()
+            } finally {
+                textPage.safeClose()
+            }
+        }
+
+        override suspend fun rects(index: Int, start: Int, length: Int): List<PageRect> =
+            withContext(dispatcher) {
+                ensureOpen()
+                if (length <= 0) return@withContext emptyList()
+                val page = openPage(index) ?: return@withContext emptyList()
+                val textPage = page.openTextPage() ?: return@withContext emptyList()
+                try {
+                    rangeRects(index, page, textPage, start, length)
+                } finally {
+                    textPage.safeClose()
+                }
+            }
+
+        override suspend fun charIndexAt(index: Int, x: Float, y: Float): Int = withContext(dispatcher) {
+            ensureOpen()
+            val page = openPage(index) ?: return@withContext -1
+            val size = cachedSizes().getOrNull(index) ?: return@withContext -1
+            if (size.widthPt <= 0 || size.heightPt <= 0) return@withContext -1
+            val textPage = page.openTextPage() ?: return@withContext -1
+            try {
+                val deviceX = (x.coerceIn(0f, 1f) * size.widthPt).roundToInt()
+                val deviceY = (y.coerceIn(0f, 1f) * size.heightPt).roundToInt()
+                val point = page.mapDeviceCoordsToPage(
+                    startX = 0,
+                    startY = 0,
+                    sizeX = size.widthPt,
+                    sizeY = size.heightPt,
+                    rotate = 0,
+                    deviceX = deviceX,
+                    deviceY = deviceY,
+                ) ?: return@withContext -1
+                val found: Int? = textPage.textPageGetCharIndexAtPos(point.x.toDouble(), point.y.toDouble(), 2.0, 2.0)
+                if (found == null || found < 0) -1 else found
+            } finally {
+                textPage.safeClose()
+            }
+        }
+
         override suspend fun close() = withContext(dispatcher) {
             if (closed) return@withContext
             closed = true
             pages.values.forEach { it.safeClose() }
             pages.clear()
             document.close()
+        }
+
+        /**
+         * Finds [query] on one page. [getSchCount] is not the total (M0 finding), so hits are
+         * collected with the findNext loop; each hit's rects come from the text page too.
+         */
+        private suspend fun searchPage(index: Int, query: String, flags: Set<FindFlags>): List<SearchHit> {
+            ensureOpen()
+            val page = openPage(index) ?: return emptyList()
+            val textPage = page.openTextPage() ?: return emptyList()
+            try {
+                val result = textPage.findStart(query, flags, 0) ?: return emptyList()
+                try {
+                    val hits = mutableListOf<SearchHit>()
+                    // findStart only prepares the search handle; the first call to findNext
+                    // positions on the first match.
+                    while (result.findNext()) {
+                        val start: Int = result.getSchResultIndex()
+                        hits += SearchHit(index, start, query.length, rangeRects(index, page, textPage, start, query.length))
+                    }
+                    return hits
+                } finally {
+                    result.closeFind()
+                }
+            } finally {
+                textPage.safeClose()
+            }
+        }
+
+        /** Text rects of a char range mapped to the displayed (rotated) page and normalized. */
+        private suspend fun rangeRects(
+            index: Int,
+            page: PdfPageKt,
+            textPage: PdfTextPageKt,
+            start: Int,
+            length: Int,
+        ): List<PageRect> {
+            if (length <= 0) return emptyList()
+            val size = cachedSizes().getOrNull(index) ?: return emptyList()
+            if (size.widthPt <= 0 || size.heightPt <= 0) return emptyList()
+            val count: Int = textPage.textPageCountRects(start, length) ?: 0
+            if (count <= 0) return emptyList()
+            val rects = ArrayList<PageRect>(count)
+            for (i in 0 until count) {
+                val rect = textPage.textPageGetRect(i) ?: continue
+                val device = page.mapRectToDevice(
+                    startX = 0,
+                    startY = 0,
+                    sizeX = size.widthPt,
+                    sizeY = size.heightPt,
+                    rotate = 0,
+                    coords = rect,
+                ) ?: continue
+                rects += PageRect(
+                    left = device.left.toFloat() / size.widthPt,
+                    top = device.top.toFloat() / size.heightPt,
+                    right = device.right.toFloat() / size.widthPt,
+                    bottom = device.bottom.toFloat() / size.heightPt,
+                ).normalized()
+            }
+            return rects
         }
 
         private fun ensureOpen() {

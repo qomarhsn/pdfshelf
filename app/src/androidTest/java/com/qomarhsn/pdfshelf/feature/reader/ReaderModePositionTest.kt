@@ -7,11 +7,15 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
 import com.qomarhsn.pdfshelf.core.pdf.BitmapCache
+import com.qomarhsn.pdfshelf.core.pdf.PageRect
 import com.qomarhsn.pdfshelf.core.pdf.PdfOutlineEntry
 import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
 import com.qomarhsn.pdfshelf.core.pdf.PdfSession
 import com.qomarhsn.pdfshelf.core.pdf.PixelRegion
+import com.qomarhsn.pdfshelf.core.pdf.SearchHit
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -117,6 +121,14 @@ private class StubSession(private val sizes: List<PdfPageSize>) : PdfSession {
         throw UnsupportedOperationException("this test never renders a page")
 
     override suspend fun outline(): List<PdfOutlineEntry> = emptyList()
+
+    override fun search(query: String, matchCase: Boolean): Flow<SearchHit> = emptyFlow()
+
+    override suspend fun text(index: Int): String = ""
+
+    override suspend fun rects(index: Int, start: Int, length: Int): List<PageRect> = emptyList()
+
+    override suspend fun charIndexAt(index: Int, x: Float, y: Float): Int = -1
 
     override suspend fun close() = Unit
 }

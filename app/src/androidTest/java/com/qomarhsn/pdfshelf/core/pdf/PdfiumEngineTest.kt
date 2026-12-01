@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import kotlin.math.roundToInt
 
 /**
  * PdfiumEngine on device (x86_64 Waydroid): open outcomes, rotated page sizes, outline mapping,
@@ -237,5 +239,90 @@ class PdfiumEngineTest {
         } finally {
             session.close()
         }
+    }
+
+    // ---- M5: text, search and selection geometry ---------------------------------------
+
+    @Test
+    fun searchFindsEveryPageAndCaseOptionWorks() = runBlocking {
+        val uri = uriOf(writeTemp("tiny-search.pdf", TinyPdf.document(pages = List(3) { TinyPdf.Page("Hello Pdfshelf") })))
+        val session = engine.open(uri).opened()
+        try {
+            val loose = session.search("pdfshelf", matchCase = false).toList()
+            assertEquals("one hit per page", 3, loose.size)
+            assertEquals(listOf(0, 1, 2), loose.map { it.page })
+            assertTrue("hits are in page order", loose.all { it.length == "Pdfshelf".length })
+
+            val exact = session.search("pdfshelf", matchCase = true).toList()
+            assertTrue("match case rejects the other case", exact.isEmpty())
+            assertEquals(3, session.search("Pdfshelf", matchCase = true).toList().size)
+            assertTrue("empty query searches nothing", session.search("", matchCase = false).toList().isEmpty())
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
+    fun searchRectsCoverInkOnRotatedAndUnrotatedPages() = runBlocking {
+        for (rotate in listOf(0, 90, 180, 270)) {
+            val uri = uriOf(writeTemp("tiny-ink-$rotate.pdf", TinyPdf.document(pages = listOf(TinyPdf.Page("Hello Pdfshelf", rotate = rotate)))))
+            val session = engine.open(uri).opened()
+            try {
+                val hit = session.search("Pdfshelf", matchCase = true).toList().single()
+                val rect = hit.rects.firstOrNull() ?: error("rotated $rotate: no rect for the match")
+                assertTrue("rotated $rotate: rect $rect must sit inside the page", rect.left >= 0f && rect.top >= 0f && rect.right <= 1f && rect.bottom <= 1f)
+                assertTrue("rotated $rotate: rect is text-sized, not the page", rect.width * rect.height < 0.5f)
+
+                val size = session.pageSizes().single()
+                val scale = 4
+                val bitmap = session.render(0, size.widthPt * scale, size.heightPt * scale)
+                val ink = inkFraction(bitmap, rect)
+                assertTrue("rotated $rotate: the match rect must contain ink, was $ink", ink > 0.02f)
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    @Test
+    fun selectionRectsAndCharHitTestRoundTrip() = runBlocking {
+        val uri = uriOf(writeTemp("tiny-select.pdf", TinyPdf.bytes(text = "Hello Pdfshelf")))
+        val session = engine.open(uri).opened()
+        try {
+            val text = session.text(0)
+            assertTrue("text is extracted, was '$text'", text.contains("Pdfshelf"))
+            val start = text.indexOf("Pdfshelf")
+            val rects = session.rects(0, start, "Pdfshelf".length)
+            assertTrue("a word range has at least one rect", rects.isNotEmpty())
+            assertTrue("rects stay normalized", rects.all { it.left in 0f..1f && it.right in 0f..1f })
+            assertTrue("range rects are inside the page", rects.all { it.top >= 0f && it.bottom <= 1f })
+
+            val centre = rects.first().let { PageRect(left = it.left, top = it.top, right = it.right, bottom = it.bottom) }
+            val hit = session.charIndexAt(0, (centre.left + centre.right) / 2f, (centre.top + centre.bottom) / 2f)
+            assertTrue("char hit test lands inside the word, was $hit", hit in start until start + "Pdfshelf".length)
+
+            assertEquals("no text in the far corner", -1, session.charIndexAt(0, 0.98f, 0.02f))
+            assertTrue("an out-of-range char range has no rects", session.rects(0, 10_000, 5).isEmpty())
+        } finally {
+            session.close()
+        }
+    }
+
+    /** Share of dark pixels inside [rect] of [bitmap]; white paper is the rest. */
+    private fun inkFraction(bitmap: android.graphics.Bitmap, rect: PageRect): Float {
+        val left = (rect.left * bitmap.width).roundToInt().coerceIn(0, bitmap.width - 1)
+        val right = (rect.right * bitmap.width).roundToInt().coerceIn(left + 1, bitmap.width)
+        val top = (rect.top * bitmap.height).roundToInt().coerceIn(0, bitmap.height - 1)
+        val bottom = (rect.bottom * bitmap.height).roundToInt().coerceIn(top + 1, bitmap.height)
+        var ink = 0
+        var total = 0
+        for (y in top until bottom) {
+            for (x in left until right) {
+                val colour = bitmap.getPixel(x, y)
+                total++
+                if (Color.red(colour) + Color.green(colour) + Color.blue(colour) < 600) ink++
+            }
+        }
+        return if (total == 0) 0f else ink.toFloat() / total
     }
 }

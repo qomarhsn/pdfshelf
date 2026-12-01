@@ -138,7 +138,9 @@ class BackupRepository(
         }
         categories.insertAll(plan.categories)
         tags.insertAll(plan.tags)
-        books.insertAll(prepared.map { it.book })
+        // Matched books already have a row here (merge keeps the local one), so they must
+        // not go through the plain insert again — Room would abort the whole transaction.
+        books.insertAll(prepared.filter { !it.matched }.map { it.book })
         categories.addAllToCategories(
             prepared.flatMap { planned ->
                 planned.categoryIds.map { BookCategoryEntity(planned.book.id, it) }

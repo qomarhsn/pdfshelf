@@ -66,10 +66,12 @@ class FakeDb {
 
 class FakeBookDao(private val db: FakeDb) : BookDao {
     override suspend fun insert(book: BookEntity) {
+        check(book.id !in db.books) { "book ${book.id} already exists (Room @Insert aborts)" }
         db.books[book.id] = book
     }
 
     override suspend fun insertAll(books: List<BookEntity>) {
+        books.forEach { check(it.id !in db.books) { "book ${it.id} already exists (Room @Insert aborts)" } }
         books.forEach { db.books[it.id] = it }
     }
 

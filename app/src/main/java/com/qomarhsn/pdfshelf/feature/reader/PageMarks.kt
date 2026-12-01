@@ -46,7 +46,7 @@ internal fun PageMarkLayer(
 
         highlights.forEach { mark ->
             val color = Color(HighlightPalette.color(mark.colorIndex))
-            mark.rects.forEach { drawFraction(it, color.copy(alpha = 0.34f)) }
+            mark.rects.forEach { drawFraction(it, color.copy(alpha = 0.55f)) }
         }
         hits.forEach { hit ->
             hit.rects.forEach { rect ->
@@ -65,7 +65,7 @@ internal fun PageMarkLayer(
             }
         }
         if (selection != null) {
-            selection.rects.forEach { drawFraction(it, handleColor.copy(alpha = 0.22f)) }
+            selection.rects.forEach { drawFraction(it, handleColor.copy(alpha = 0.3f)) }
             val (start, end) = selectionHandles(selection, size.width, size.height)
             listOf(start, end).forEach { point ->
                 drawCircle(color = Color.White, radius = 8.dp.toPx(), center = point)

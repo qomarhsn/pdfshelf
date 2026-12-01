@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,7 +59,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -102,6 +105,12 @@ fun ReaderScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val copiedMessage = stringResource(R.string.reader_selection_copied)
+    // The page area starts below the search field, so a hit jump is never hidden by it.
+    var searchHeight by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    LaunchedEffect(state.search.open) {
+        if (!state.search.open) searchHeight = 0
+    }
 
     KeepScreenOn(state.keepScreenOn)
     val ready = state.phase == ReaderPhase.READY
@@ -167,6 +176,7 @@ fun ReaderScreen(
                     onTap = {
                         if (state.selection != null) viewModel.clearSelection() else viewModel.toggleChrome()
                     },
+                    modifier = Modifier.padding(top = with(density) { searchHeight.toDp() }),
                 )
             }
             ReaderPhase.PASSWORD, ReaderPhase.MISSING, ReaderPhase.CORRUPT -> Unit
@@ -192,7 +202,9 @@ fun ReaderScreen(
                 onPrev = viewModel::searchPrev,
                 onNext = viewModel::searchNext,
                 onClose = viewModel::closeSearch,
-                modifier = Modifier.align(Alignment.TopCenter),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .onSizeChanged { searchHeight = it.height },
             )
         }
 
@@ -211,7 +223,7 @@ fun ReaderScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = if (state.chromeVisible) 112.dp else 20.dp),
+                    .padding(bottom = if (state.chromeVisible) 142.dp else 20.dp),
             )
         }
 
@@ -323,9 +335,10 @@ internal fun ReaderPages(
     onPosition: (ReaderPosition) -> Unit,
     onZoomChanged: (Float) -> Unit,
     onPageZoomChanged: (Int, Float) -> Unit,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
     onLongPress: (Int, Float, Float) -> Unit = { _, _, _ -> },
     onSelectionDrag: (Boolean, Int, Float, Float) -> Unit = { _, _, _, _ -> },
-    onTap: () -> Unit,
 ) {
     val marks = remember(state.highlights) { state.highlightMarks() }
     val searchMarks = remember(state.search.hits, state.search.current) { state.searchMarks() }
@@ -347,6 +360,7 @@ internal fun ReaderPages(
             onPosition = onPosition,
             onZoomChanged = onZoomChanged,
             onTap = onTap,
+            modifier = modifier,
         )
         ReadingMode.PAGED -> PagedReader(
             renderer = renderer,
@@ -365,6 +379,7 @@ internal fun ReaderPages(
             onPosition = onPosition,
             onZoomChanged = onPageZoomChanged,
             onTap = onTap,
+            modifier = modifier,
         )
     }
 }

@@ -329,7 +329,12 @@ private fun LazyGridScope.gridShelfSections(
         item(span = { GridItemSpan(maxLineSpan) }) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(state.recentlyOpened, key = { it.id }) { book ->
-                    ContinueCard(book = book, onClick = { onOpenBook(book.id) }, onLongClick = { onOpenBookLongPress(book.id) })
+                    ContinueCard(
+                        book = book,
+                        onClick = { onOpenBook(book.id) },
+                        onLongClick = { onOpenBookLongPress(book.id) },
+                        coverKey = "cover/lib/${book.id}",
+                    )
                 }
             }
         }
@@ -380,7 +385,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.listShelfSections(
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(state.recentlyOpened, key = { it.id }) { book ->
-                    ContinueCard(book = book, onClick = { onOpenBook(book.id) }, onLongClick = { onOpenBookLongPress(book.id) })
+                    ContinueCard(
+                        book = book,
+                        onClick = { onOpenBook(book.id) },
+                        onLongClick = { onOpenBookLongPress(book.id) },
+                        coverKey = "cover/lib/${book.id}",
+                    )
                 }
             }
         }

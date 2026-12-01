@@ -156,6 +156,7 @@ class ReaderViewModel(
                 phase = if (password == null && it.phase != ReaderPhase.PASSWORD) ReaderPhase.LOADING else ReaderPhase.PASSWORD,
                 wrongPassword = false,
                 title = book?.title ?: it.title.ifEmpty { repository.displayName(uri) },
+                coverPath = book?.coverPath,
             )
         }
         when (val outcome = repository.open(uri, password)) {

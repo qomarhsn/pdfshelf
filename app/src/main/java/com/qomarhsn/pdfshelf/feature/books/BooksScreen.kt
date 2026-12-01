@@ -248,6 +248,7 @@ fun BooksScreen(
                             if (state.selection.isEmpty()) onOpenReader(book.id) else viewModel.toggleSelected(book.id)
                         },
                         onLongClick = { viewModel.toggleSelected(book.id) },
+                        coverKey = "cover/books/${book.id}",
                     )
                 }
             }
@@ -272,6 +273,7 @@ fun BooksScreen(
                             if (state.selection.isEmpty()) onOpenReader(book.id) else viewModel.toggleSelected(book.id)
                         },
                         onLongClick = { viewModel.toggleSelected(book.id) },
+                        coverKey = "cover/books/${book.id}",
                     )
                 }
             }

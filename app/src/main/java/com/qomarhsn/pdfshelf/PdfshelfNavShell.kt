@@ -1,5 +1,7 @@
 package com.qomarhsn.pdfshelf
 
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LocalLibrary
@@ -11,7 +13,9 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -29,6 +33,8 @@ import com.qomarhsn.pdfshelf.feature.books.BooksScreen
 import com.qomarhsn.pdfshelf.feature.category.CategoryScreen
 import com.qomarhsn.pdfshelf.feature.library.LibraryScreen
 import com.qomarhsn.pdfshelf.feature.reader.ReaderScreen
+import com.qomarhsn.pdfshelf.core.ui.LocalNavAnimatedVisibilityScope
+import com.qomarhsn.pdfshelf.core.ui.LocalSharedTransitionScope
 import com.qomarhsn.pdfshelf.feature.settings.LicenseTextScreen
 import com.qomarhsn.pdfshelf.feature.settings.LicensesScreen
 import com.qomarhsn.pdfshelf.feature.settings.SettingsScreen
@@ -60,7 +66,16 @@ data class CategoryRoute(val categoryId: String)
  * app (ACTION_VIEW) by [uri] and stays outside the library until the reader adds it.
  */
 @Serializable
-data class ReaderRoute(val bookId: String?, val uri: String?)
+data class ReaderRoute(
+    val bookId: String?,
+    val uri: String?,
+    /**
+     * Key of the grid cover this reader was opened from (per origin screen), the shared
+     * element that morphs cover → reader loading state (UX.md motion). Null for a document
+     * opened from outside the app, which has no library cover yet.
+     */
+    val coverKey: String? = null,
+)
 
 /**
  * A document handed to the app by another app (ACTION_VIEW). [sequence] counts deliveries in
@@ -95,6 +110,7 @@ private fun NavHostController.switchTab(route: Any) {
  * ancestor already on the back stack, else push. An ACTION_VIEW document opens straight into
  * the reader.
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun PdfshelfNavShell(
     modifier: Modifier = Modifier,
@@ -137,45 +153,72 @@ fun PdfshelfNavShell(
         },
     ) {
         // material3 1.5.0 passes no padding here; screens keep their own bottom clearance.
-        NavHost(navController = navController, startDestination = LibraryRoute) {
-            composable<LibraryRoute> {
-                LibraryScreen(
-                    onOpenCategory = { id -> navController.openCategory(id) },
-                    onOpenBooks = { navController.switchTab(BooksRoute) },
-                    onOpenReader = { bookId -> navController.navigate(ReaderRoute(bookId, null)) },
-                )
-            }
-            composable<BooksRoute> {
-                BooksScreen(onOpenReader = { bookId -> navController.navigate(ReaderRoute(bookId, null)) })
-            }
-            composable<SettingsRoute> {
-                SettingsScreen(onOpenLicenses = { navController.navigate(LicensesRoute) })
-            }
-            composable<LicensesRoute> {
-                LicensesScreen(
-                    onOpenLicense = { id -> navController.navigate(LicenseTextRoute(id)) },
-                )
-            }
-            composable<LicenseTextRoute> { entry ->
-                val route = entry.toRoute<LicenseTextRoute>()
-                LicenseTextScreen(licenseId = route.licenseId, onBack = { navController.popBackStack() })
-            }
-            composable<CategoryRoute> { entry ->
-                val route = entry.toRoute<CategoryRoute>()
-                CategoryScreen(
-                    categoryId = route.categoryId,
-                    onOpenCategory = { id -> navController.openCategory(id) },
-                    onBack = { navController.popBackStack() },
-                    onOpenReader = { bookId -> navController.navigate(ReaderRoute(bookId, null)) },
-                )
-            }
-            composable<ReaderRoute> { entry ->
-                val route = entry.toRoute<ReaderRoute>()
-                ReaderScreen(
-                    bookId = route.bookId,
-                    uri = route.uri,
-                    onBack = { navController.popBackStack() },
-                )
+        SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                NavHost(navController = navController, startDestination = LibraryRoute) {
+                    composable<LibraryRoute> {
+                        CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+                            LibraryScreen(
+                                onOpenCategory = { id -> navController.openCategory(id) },
+                                onOpenBooks = { navController.switchTab(BooksRoute) },
+                                onOpenReader = { bookId ->
+                                    navController.navigate(
+                                        ReaderRoute(bookId, null, coverKey = "cover/lib/$bookId"),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    composable<BooksRoute> {
+                        CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+                            BooksScreen(
+                                onOpenReader = { bookId ->
+                                    navController.navigate(
+                                        ReaderRoute(bookId, null, coverKey = "cover/books/$bookId"),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    composable<SettingsRoute> {
+                        SettingsScreen(onOpenLicenses = { navController.navigate(LicensesRoute) })
+                    }
+                    composable<LicensesRoute> {
+                        LicensesScreen(
+                            onOpenLicense = { id -> navController.navigate(LicenseTextRoute(id)) },
+                        )
+                    }
+                    composable<LicenseTextRoute> { entry ->
+                        val route = entry.toRoute<LicenseTextRoute>()
+                        LicenseTextScreen(licenseId = route.licenseId, onBack = { navController.popBackStack() })
+                    }
+                    composable<CategoryRoute> { entry ->
+                        val route = entry.toRoute<CategoryRoute>()
+                        CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+                            CategoryScreen(
+                                categoryId = route.categoryId,
+                                onOpenCategory = { id -> navController.openCategory(id) },
+                                onBack = { navController.popBackStack() },
+                                onOpenReader = { bookId ->
+                                    navController.navigate(
+                                        ReaderRoute(bookId, null, coverKey = "cover/cat/$bookId"),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    composable<ReaderRoute> { entry ->
+                        val route = entry.toRoute<ReaderRoute>()
+                        CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+                            ReaderScreen(
+                                bookId = route.bookId,
+                                uri = route.uri,
+                                coverKey = route.coverKey,
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+                    }
+                }
             }
         }
     }

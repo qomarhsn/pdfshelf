@@ -62,6 +62,8 @@ data class SearchState(
 data class ReaderUiState(
     val phase: ReaderPhase = ReaderPhase.LOADING,
     val title: String = "",
+    /** Cover of the library book, shown as the loading placeholder (shared-element target). */
+    val coverPath: String? = null,
     /** False for a document opened by URI until it is added (or found) in the library. */
     val inLibrary: Boolean = true,
     val libraryAdd: LibraryAdd = LibraryAdd.NONE,

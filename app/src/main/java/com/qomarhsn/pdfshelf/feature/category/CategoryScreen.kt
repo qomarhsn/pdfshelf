@@ -285,6 +285,7 @@ fun CategoryScreen(
                             if (state.selection.isEmpty()) onOpenReader(book.id) else viewModel.toggleSelected(book.id)
                         },
                         onLongClick = { viewModel.toggleSelected(book.id) },
+                        coverKey = "cover/cat/${book.id}",
                     )
                 }
             }
@@ -386,6 +387,7 @@ private fun LazyGridScope.gridBookItems(
                 if (state.selection.isEmpty()) onOpenReader(book.id) else viewModel.toggleSelected(book.id)
             },
             onLongClick = { viewModel.toggleSelected(book.id) },
+            coverKey = "cover/cat/${book.id}",
         )
     }
 }

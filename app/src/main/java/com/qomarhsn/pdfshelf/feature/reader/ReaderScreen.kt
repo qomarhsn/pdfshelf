@@ -8,6 +8,9 @@ import android.content.ContextWrapper
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -77,8 +80,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.qomarhsn.pdfshelf.R
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
 import com.qomarhsn.pdfshelf.core.pdf.NightFilter
+import com.qomarhsn.pdfshelf.core.ui.CoverImage
 import com.qomarhsn.pdfshelf.core.ui.ErrorState
+import com.qomarhsn.pdfshelf.core.ui.coverSharedElement
 import com.qomarhsn.pdfshelf.core.ui.rememberDocumentPick
+import com.qomarhsn.pdfshelf.core.ui.rememberReducedMotion
 import com.qomarhsn.pdfshelf.feature.library.message
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -96,6 +102,7 @@ fun ReaderScreen(
     uri: String?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    coverKey: String? = null,
 ) {
     val viewModel: ReaderViewModel = viewModel(
         key = "reader:$bookId:$uri",
@@ -127,6 +134,7 @@ fun ReaderScreen(
 
     KeepScreenOn(state.keepScreenOn)
     val ready = state.phase == ReaderPhase.READY
+    val reducedMotion = rememberReducedMotion()
     ReaderSystemBars(visible = !ready || state.chromeVisible)
 
     // Saved debounced while reading, and right away when the screen stops or goes away.
@@ -171,28 +179,36 @@ fun ReaderScreen(
             .fillMaxSize()
             .background(readerBackground(state.night, state.trueBlack)),
     ) {
-        when (state.phase) {
-            ReaderPhase.LOADING -> ReaderPlaceholder(state.night, state.trueBlack)
-            ReaderPhase.READY -> renderer?.let { open ->
-                ReaderPages(
-                    renderer = open,
-                    state = state,
-                    jumps = viewModel.jumps,
-                    onJumpConsumed = viewModel::jumpConsumed,
-                    onPosition = viewModel::updatePosition,
-                    onZoomChanged = viewModel::setZoom,
-                    onPageZoomChanged = viewModel::setPageZoom,
-                    onLongPress = viewModel::beginSelection,
-                    onSelectionDrag = { start, page, x, y ->
-                        if (start) viewModel.dragSelectionStart(page, x, y) else viewModel.dragSelectionEnd(page, x, y)
-                    },
-                    onTap = {
-                        if (state.selection != null) viewModel.clearSelection() else viewModel.toggleChrome()
-                    },
-                    modifier = Modifier.padding(top = with(density) { searchHeight.toDp() }),
-                )
+        // Crossfade softens the swap from the loading cover to the first rendered page;
+        // with reduced motion the phases change without animation.
+        Crossfade(
+            targetState = state.phase,
+            animationSpec = if (reducedMotion) snap() else tween(220),
+            label = "reader-phase",
+        ) { phase ->
+            when (phase) {
+                ReaderPhase.LOADING -> ReaderPlaceholder(state, coverKey)
+                ReaderPhase.READY -> renderer?.let { open ->
+                    ReaderPages(
+                        renderer = open,
+                        state = state,
+                        jumps = viewModel.jumps,
+                        onJumpConsumed = viewModel::jumpConsumed,
+                        onPosition = viewModel::updatePosition,
+                        onZoomChanged = viewModel::setZoom,
+                        onPageZoomChanged = viewModel::setPageZoom,
+                        onLongPress = viewModel::beginSelection,
+                        onSelectionDrag = { start, page, x, y ->
+                            if (start) viewModel.dragSelectionStart(page, x, y) else viewModel.dragSelectionEnd(page, x, y)
+                        },
+                        onTap = {
+                            if (state.selection != null) viewModel.clearSelection() else viewModel.toggleChrome()
+                        },
+                        modifier = Modifier.padding(top = with(density) { searchHeight.toDp() }),
+                    )
+                }
+                ReaderPhase.PASSWORD, ReaderPhase.MISSING, ReaderPhase.CORRUPT -> Unit
             }
-            ReaderPhase.PASSWORD, ReaderPhase.MISSING, ReaderPhase.CORRUPT -> Unit
         }
 
         // The chrome also frames the error states so the title and back stay in reach.
@@ -401,15 +417,24 @@ internal fun ReaderPages(
 
 /** Paper on the desk: a quiet page shape while the document opens. */
 @Composable
-private fun ReaderPlaceholder(night: Boolean, trueBlack: Boolean) {
+private fun ReaderPlaceholder(state: ReaderUiState, coverKey: String?) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Box(
-            modifier = Modifier
-                .padding(top = 24.dp)
-                .fillMaxWidth(0.86f)
-                .aspectRatio(0.72f)
-                .background(paperColor(night, trueBlack)),
-        )
+        val placeholderModifier = Modifier
+            .padding(top = 24.dp)
+            .fillMaxWidth(0.86f)
+            .aspectRatio(0.72f)
+        if (state.coverPath != null) {
+            // The shared element into the grid cover; the page render replaces it.
+            CoverImage(
+                coverPath = state.coverPath,
+                modifier = placeholderModifier.coverSharedElement(coverKey),
+                contentDescription = stringResource(R.string.cd_cover_placeholder),
+            )
+        } else {
+            Box(
+                modifier = placeholderModifier.background(paperColor(state.night, state.trueBlack)),
+            )
+        }
     }
 }
 
@@ -434,11 +459,12 @@ private fun ReaderChrome(
 ) {
     val ready = state.phase == ReaderPhase.READY
     val showChrome = !ready || state.chromeVisible
+    val reducedMotion = rememberReducedMotion()
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = showChrome && !state.search.open,
-            enter = fadeIn() + slideInVertically { -it },
-            exit = fadeOut() + slideOutVertically { -it },
+            enter = if (reducedMotion) fadeIn() else fadeIn() + slideInVertically { -it },
+            exit = if (reducedMotion) fadeOut() else fadeOut() + slideOutVertically { -it },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             val bookmarked = state.currentBookmarked && state.inLibrary
@@ -487,8 +513,8 @@ private fun ReaderChrome(
 
         AnimatedVisibility(
             visible = showChrome && ready,
-            enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it },
+            enter = if (reducedMotion) fadeIn() else fadeIn() + slideInVertically { it },
+            exit = if (reducedMotion) fadeOut() else fadeOut() + slideOutVertically { it },
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             ReaderToolbar(state = state, onOpenSheet = onOpenSheet, onJump = onJump)

@@ -31,6 +31,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import com.qomarhsn.pdfshelf.R
 import com.qomarhsn.pdfshelf.core.database.BookEntity
 import com.qomarhsn.pdfshelf.core.ui.CoverImage
+import com.qomarhsn.pdfshelf.core.ui.coverSharedElement
 
 /** "248 pages" / "1 page" from resources. */
 @Composable
@@ -43,7 +44,8 @@ fun bookMetaLine(book: BookEntity): String =
 
 /**
  * Grid cover card (Books + Category screens, PRD F3/F4). Tap opens the reader (M4);
- * long-press enters multi-select.
+ * long-press enters multi-select. [coverKey] participates in the cover→reader shared
+ * element when set (M7 motion pass).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -52,6 +54,7 @@ fun BookGridCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    coverKey: String? = null,
 ) {
     Column(
         modifier = modifier
@@ -66,7 +69,8 @@ fun BookGridCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(0.72f)
-                    .alpha(if (book.isMissing) 0.45f else 1f),
+                    .alpha(if (book.isMissing) 0.45f else 1f)
+                    .coverSharedElement(coverKey),
                 contentDescription = stringResource(R.string.cd_book_cover, book.title),
             )
             if (book.isMissing) {
@@ -126,6 +130,7 @@ fun BookListRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    coverKey: String? = null,
 ) {
     Row(
         modifier = modifier
@@ -140,7 +145,8 @@ fun BookListRow(
             modifier = Modifier
                 .width(52.dp)
                 .aspectRatio(0.72f)
-                .alpha(if (book.isMissing) 0.45f else 1f),
+                .alpha(if (book.isMissing) 0.45f else 1f)
+                .coverSharedElement(coverKey),
             contentDescription = stringResource(R.string.cd_book_cover, book.title),
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -182,6 +188,7 @@ fun ContinueCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    coverKey: String? = null,
 ) {
     Column(
         modifier = modifier
@@ -193,7 +200,8 @@ fun ContinueCard(
             coverPath = book.coverPath,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.72f),
+                .aspectRatio(0.72f)
+                .coverSharedElement(coverKey),
             contentDescription = stringResource(R.string.cd_book_cover, book.title),
         )
         Text(

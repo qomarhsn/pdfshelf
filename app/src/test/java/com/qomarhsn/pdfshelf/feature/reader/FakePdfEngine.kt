@@ -21,9 +21,11 @@ import kotlinx.coroutines.flow.asFlow
 class FakePdfEngine : PdfEngine {
     val outcomes = ArrayDeque<OpenOutcome>()
     val passwords = mutableListOf<String?>()
+    val urisOpen = mutableListOf<String>()
 
     override suspend fun open(uri: String, password: String?): OpenOutcome {
         passwords += password
+        urisOpen += uri
         return outcomes.removeFirstOrNull() ?: OpenOutcome.Missing
     }
 }

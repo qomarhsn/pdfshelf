@@ -11,13 +11,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.qomarhsn.pdfshelf.core.ui.DocumentPickTracker
 import com.qomarhsn.pdfshelf.core.ui.theme.PdfshelfTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), DocumentPickTracker {
 
     /** A PDF handed to us by another app (ACTION_VIEW, PRD F2); opened straight in the reader. */
     private var externalDocument by mutableStateOf<ExternalDocument?>(null)
     private var deliveries = 0L
+
+    /** SAF document picks in flight (relink, imports); see [deliver] for why this matters. */
+    @Volatile
+    private var pendingPicks = 0
+
+    override fun onDocumentPickStarted() {
+        pendingPicks += 1
+    }
+
+    override fun onDocumentPickFinished() {
+        pendingPicks = (pendingPicks - 1).coerceAtLeast(0)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,6 +63,13 @@ class MainActivity : ComponentActivity() {
         val uri = intent.data ?: return
         val scheme = uri.scheme?.lowercase() ?: return
         if (scheme != "content" && scheme != "file") return
+        if (pendingPicks > 0) {
+            // Waydroid's DocumentsUI delivers a tap on a file inside an open pick dialog
+            // as ACTION_VIEW instead of a selection (PRD F11 relink). Dropping it keeps
+            // the pending pick authoritative instead of pushing a standalone preview of
+            // the tapped file; real "open with" deliveries have no pick pending.
+            return
+        }
         persistReadGrant(intent, uri)
         externalDocument = ExternalDocument(uri.toString(), ++deliveries)
     }

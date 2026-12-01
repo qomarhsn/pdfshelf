@@ -2,20 +2,33 @@ package com.qomarhsn.pdfshelf.feature.reader
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
+import android.graphics.Bitmap
 import com.qomarhsn.pdfshelf.core.database.BookmarkEntity
 import com.qomarhsn.pdfshelf.core.database.FakeBookmarkDao
 import com.qomarhsn.pdfshelf.core.database.FakeBookDao
+import com.qomarhsn.pdfshelf.core.database.FakeCategoryDao
 import com.qomarhsn.pdfshelf.core.database.FakeDb
 import com.qomarhsn.pdfshelf.core.database.FakeHighlightDao
+import com.qomarhsn.pdfshelf.core.database.FakeTagDao
 import com.qomarhsn.pdfshelf.core.database.HighlightEntity
 import com.qomarhsn.pdfshelf.core.database.HighlightRects
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
 import com.qomarhsn.pdfshelf.core.datastore.SettingsRepository
+import com.qomarhsn.pdfshelf.core.pdf.CoverStore
 import com.qomarhsn.pdfshelf.core.pdf.OpenOutcome
 import com.qomarhsn.pdfshelf.core.pdf.PageRect
+import com.qomarhsn.pdfshelf.core.pdf.PdfInspection
+import com.qomarhsn.pdfshelf.core.pdf.PdfInspector
 import com.qomarhsn.pdfshelf.core.pdf.PdfOutlineEntry
 import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
 import com.qomarhsn.pdfshelf.core.pdf.SearchHit
+import com.qomarhsn.pdfshelf.core.saf.Fingerprinter
+import com.qomarhsn.pdfshelf.core.saf.SafFileMeta
+import com.qomarhsn.pdfshelf.core.saf.SafGateway
+import com.qomarhsn.pdfshelf.feature.library.LibraryRepository
+import com.qomarhsn.pdfshelf.feature.library.RelinkNotice
+import com.qomarhsn.pdfshelf.feature.library.RelinkUseCase
+import com.qomarhsn.pdfshelf.feature.library.TestBitmaps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -110,7 +123,11 @@ class ReaderViewModelTest {
         PreferenceDataStoreFactory.create(produceFile = { File(tmp.newFolder(), "test.preferences_pb") }),
     )
 
-    private fun viewModel(bookId: String?, uri: String? = null): ReaderViewModel =
+    private fun viewModel(
+        bookId: String?,
+        uri: String? = null,
+        relink: RelinkUseCase? = null,
+    ): ReaderViewModel =
         ReaderViewModel(
             initialBookId = bookId,
             externalUri = uri,
@@ -118,8 +135,18 @@ class ReaderViewModelTest {
             settings = settings(),
             addBooks = null,
             appScope = appScope,
+            relinkUseCase = relink,
             rendererFactory = { session, sizes -> PageRenderer(session, sizes, FakeBitmapCache(), FakeBitmapCache()) },
         ).also { vm -> store.put(vm, vm) }
+
+    /** A relink use case over the fakes, keyed by uri: the fingerprint a pick resolves to. */
+    private fun relinkUseCase(fingerprints: Map<String, String?>): RelinkUseCase = RelinkUseCase(
+        saf = ReaderRelinkSaf(),
+        fingerprinter = ReaderRelinkFingerprints(fingerprints),
+        pdf = ReaderRelinkPdf(),
+        library = LibraryRepository(bookDao, FakeCategoryDao(db), FakeTagDao(db), ReaderRelinkCovers()),
+        covers = ReaderRelinkCovers(),
+    )
 
     @Test
     fun `opening a library book restores its saved position and marks it opened`() = runTest(dispatcher) {
@@ -184,6 +211,47 @@ class ReaderViewModelTest {
 
         vm.retryOpen()
         vm.awaitPhase(ReaderPhase.READY)
+    }
+
+    /**
+     * PRD F11 relink from the reader's MISSING state (regression: the picked file once came
+     * back as a standalone preview). The relink event rebinds the EXISTING row to the picked
+     * uri, clears Missing, adds no new book, and the reader reopens the rebound file at the
+     * saved position.
+     */
+    @Test
+    fun `relink from the missing state rebinds the book, adds no new row, and reopens it`() = runTest(dispatcher) {
+        db.books["b1"] = db.newBook(
+            "b1",
+            uri = "content://old/b1.pdf",
+            fingerprint = "fp-b1",
+            isMissing = true,
+            pageCount = 5,
+        ).copy(lastPage = 2, lastOffset = 0.25f)
+        engine.outcomes += OpenOutcome.Missing
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession(sizeList = List(5) { PdfPageSize(200, 100) }))
+        val fingerprints = mapOf("content://picked/relink-target.pdf" to "fp-b1")
+        val vm = viewModel("b1", relink = relinkUseCase(fingerprints))
+        assertEquals(ReaderPhase.MISSING, vm.awaitPhase(ReaderPhase.MISSING).phase)
+
+        vm.relink("content://picked/relink-target.pdf")
+
+        val state = vm.awaitPhase(ReaderPhase.READY)
+        val relinked = db.books.getValue("b1")
+        assertEquals("content://picked/relink-target.pdf", relinked.uri)
+        assertFalse(relinked.isMissing)
+        // The same row keeps its identity; nothing was added.
+        assertEquals("fp-b1", relinked.fingerprint)
+        assertEquals("no new book row", 1, db.books.size)
+        assertTrue(state.inLibrary)
+        assertEquals(RelinkNotice.RELINKED, vm.state.value.relinkNotice)
+        // The reader reopened the rebound uri, at the position saved before the file vanished.
+        assertEquals(
+            listOf("content://old/b1.pdf", "content://picked/relink-target.pdf"),
+            engine.urisOpen,
+        )
+        assertEquals(ReaderPosition(2, 0.25f), state.position)
+        assertEquals(ReaderJump(2, 0.25f), vm.jumps.value)
     }
 
     @Test
@@ -630,4 +698,33 @@ class ReaderViewModelTest {
         assertTrue(session.isClosed)
         assertEquals(listOf("b1" to ReaderPosition(7, 0.3f)), saved)
     }
+}
+
+/** SAF gateway fake for the reader relink test: always readable, grants are recorded. */
+private class ReaderRelinkSaf : SafGateway {
+    override fun persistPermission(uri: String) = Unit
+
+    override suspend fun fileMeta(uri: String): SafFileMeta = SafFileMeta(uri.substringAfterLast('/'), 8)
+
+    override suspend fun isReadable(uri: String): Boolean = true
+
+    override suspend fun readPrefix(uri: String, maxBytes: Int): ByteArray = ByteArray(8)
+}
+
+private class ReaderRelinkFingerprints(private val values: Map<String, String?>) : Fingerprinter {
+    override suspend fun fingerprint(uri: String): String? = values[uri]
+}
+
+private class ReaderRelinkPdf : PdfInspector {
+    override suspend fun inspect(uri: String): PdfInspection = PdfInspection.Ok(5, null)
+
+    override suspend fun renderCover(uri: String, targetWidthPx: Int): Bitmap = TestBitmaps.anyCover
+}
+
+private class ReaderRelinkCovers : CoverStore {
+    override fun save(bookId: String, cover: Bitmap): String? = "covers/$bookId.jpg"
+
+    override fun load(path: String): Bitmap? = null
+
+    override fun delete(bookId: String) = Unit
 }

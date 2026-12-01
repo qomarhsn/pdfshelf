@@ -1,7 +1,5 @@
 package com.qomarhsn.pdfshelf.feature.library
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,6 +46,7 @@ import com.qomarhsn.pdfshelf.core.database.TagEntity
 import com.qomarhsn.pdfshelf.core.ui.ConfirmDialog
 import com.qomarhsn.pdfshelf.core.ui.CoverImage
 import com.qomarhsn.pdfshelf.core.ui.TextInputDialog
+import com.qomarhsn.pdfshelf.core.ui.rememberDocumentPick
 import com.qomarhsn.pdfshelf.feature.category.CategoryTree
 
 /**
@@ -76,7 +75,7 @@ fun BookSheet(
     var showRename by remember { mutableStateOf(false) }
     var showRemove by remember { mutableStateOf(false) }
     var tagInput by remember { mutableStateOf("") }
-    val pickRelink = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val pickRelink = rememberDocumentPick { uri ->
         if (uri != null) onRelink(uri.toString())
     }
 
@@ -143,7 +142,7 @@ fun BookSheet(
                     icon = Icons.Outlined.Link,
                     label = stringResource(R.string.book_action_relink),
                     enabled = !relinkBusy,
-                    onClick = { pickRelink.launch(arrayOf("application/pdf")) },
+                    onClick = { pickRelink() },
                 )
             }
             SheetActionRow(

@@ -44,8 +44,17 @@ object BackupCodec {
 
     fun encode(document: BackupDocument): String = json.encodeToString(document)
 
+    /**
+     * Nesting a backup may use. The format is four levels deep (document, list, entry, object);
+     * anything past this is not a PDFshelf file and must be refused before the JSON reader
+     * recurses into it.
+     */
+    const val MAX_NESTING = 64
+
     fun decode(text: String): BackupRead {
         if (text.isBlank()) return BackupRead.Empty
+        // The tree reader recurses per nesting level, so the depth is checked iteratively first.
+        if (nestingDepth(text) > MAX_NESTING) return BackupRead.NotABackup
         val root = try {
             json.parseToJsonElement(text)
         } catch (_: IllegalArgumentException) {
@@ -65,6 +74,31 @@ object BackupCodec {
         if (document.schemaVersion < 1) return BackupRead.NotABackup
         if (document.schemaVersion > SCHEMA_VERSION) return BackupRead.NewerVersion(document.schemaVersion)
         return BackupRead.Ok(BackupSanitizer.sanitize(document))
+    }
+
+    /**
+     * Deepest bracket nesting in [text], counting only outside string literals (a quote inside a
+     * string is escaped with a backslash). Iterative and allocation-free, so it is safe on any
+     * input up to [MAX_BYTES].
+     */
+    fun nestingDepth(text: String): Int {
+        var depth = 0
+        var deepest = 0
+        var inString = false
+        var escaped = false
+        for (ch in text) {
+            when {
+                escaped -> escaped = false
+                inString -> if (ch == '\\') escaped = true else if (ch == '"') inString = false
+                ch == '"' -> inString = true
+                ch == '{' || ch == '[' -> {
+                    depth++
+                    if (depth > deepest) deepest = depth
+                }
+                ch == '}' || ch == ']' -> if (depth > 0) depth--
+            }
+        }
+        return deepest
     }
 }
 

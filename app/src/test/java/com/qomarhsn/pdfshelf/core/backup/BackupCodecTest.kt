@@ -73,6 +73,29 @@ class BackupCodecTest {
         assertEquals(BackupRead.Empty, BackupCodec.decode("   "))
     }
 
+    /**
+     * M8: a hand-crafted backup with absurd nesting must be refused as a file, never overflow the
+     * stack inside the JSON tree reader. The backup format is four levels deep; anything past
+     * [BackupCodec.MAX_NESTING] is not ours.
+     */
+    @Test
+    fun `absurdly nested json is refused without a stack overflow`() {
+        val deep = """{"schemaVersion":1,"app":"pdfshelf","books":[""" + "[".repeat(200_000) + "]".repeat(200_000) + "]}"
+        assertEquals(BackupRead.NotABackup, BackupCodec.decode(deep))
+        val deepUnknown = """{"schemaVersion":1,"app":"pdfshelf","x":${"[".repeat(5_000)}${"]".repeat(5_000)}}"""
+        assertEquals(BackupRead.NotABackup, BackupCodec.decode(deepUnknown))
+        // A normal backup is nowhere near the limit.
+        assertTrue(BackupCodec.decode(BackupCodec.encode(sample())) is BackupRead.Ok)
+    }
+
+    @Test
+    fun `nesting depth is counted outside strings and escaped quotes`() {
+        assertEquals(0, BackupCodec.nestingDepth(""))
+        assertEquals(2, BackupCodec.nestingDepth("""{"a":{"b":1}}"""))
+        assertEquals(1, BackupCodec.nestingDepth("""{"a":"[[[[["}"""))
+        assertEquals(2, BackupCodec.nestingDepth("""{"a":"x\"[","b":{"c":"}}"}}"""))
+    }
+
     @Test
     fun `a json document that is not a backup is refused`() {
         assertEquals(BackupRead.NotABackup, BackupCodec.decode("""{"hello":"world"}"""))

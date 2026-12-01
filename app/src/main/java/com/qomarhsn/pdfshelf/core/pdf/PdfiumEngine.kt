@@ -19,7 +19,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
-import java.io.FileNotFoundException
+import com.qomarhsn.pdfshelf.core.common.safProbe
 import java.io.IOException
 import kotlin.math.roundToInt
 
@@ -38,14 +38,13 @@ class PdfiumEngine(
     private val core = PdfiumCoreKt(dispatcher)
 
     override suspend fun open(uri: String, password: String?): OpenOutcome = withContext(dispatcher) {
-        val pfd = try {
+        // Any non-fatal provider failure means the file cannot be read right now — a vanished
+        // folder-scanned document makes the tree-containment check throw IllegalArgumentException
+        // over binder, not the documented FileNotFound — so surface the reader's MISSING state
+        // instead of crashing (M6 device crash, round 2). Cancellation and fatal VM errors
+        // still propagate through safProbe.
+        val pfd = safProbe(fallback = null) {
             resolver.openFileDescriptor(Uri.parse(uri), "r")
-        } catch (_: SecurityException) {
-            return@withContext OpenOutcome.Missing
-        } catch (_: FileNotFoundException) {
-            return@withContext OpenOutcome.Missing
-        } catch (_: IOException) {
-            return@withContext OpenOutcome.Missing
         } ?: return@withContext OpenOutcome.Missing
 
         val document = try {

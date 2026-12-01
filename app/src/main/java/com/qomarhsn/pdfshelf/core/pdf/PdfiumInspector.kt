@@ -9,6 +9,7 @@ import io.legere.pdfiumandroid.suspend.PdfiumCoreKt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.qomarhsn.pdfshelf.core.common.safProbe
 import java.io.IOException
 
 /**
@@ -72,11 +73,12 @@ class PdfiumInspector(
         }
     }
 
-    private fun open(uri: String): ParcelFileDescriptor? = try {
+    /**
+     * Null when the provider refuses or the document is gone. A vanished tree-scoped document
+     * throws IllegalArgumentException over binder (not FileNotFound), so any non-fatal failure
+     * collapses to "unreadable" via [safProbe]; cancellation and fatal VM errors still propagate.
+     */
+    private fun open(uri: String): ParcelFileDescriptor? = safProbe(fallback = null) {
         resolver.openFileDescriptor(Uri.parse(uri), "r")
-    } catch (_: SecurityException) {
-        null
-    } catch (_: IOException) {
-        null
     }
 }

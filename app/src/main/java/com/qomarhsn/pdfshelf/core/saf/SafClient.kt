@@ -5,12 +5,12 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.qomarhsn.pdfshelf.core.common.Fingerprint
+import com.qomarhsn.pdfshelf.core.common.safProbe
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.FileInputStream
 import java.io.IOException
-import kotlinx.coroutines.CancellationException
 
 /** Display name and size as reported by the document provider. */
 data class SafFileMeta(val displayName: String?, val sizeBytes: Long?)
@@ -34,28 +34,6 @@ interface SafGateway {
 
     /** First [maxBytes] of the file (fewer when the file is shorter). */
     suspend fun readPrefix(uri: String, maxBytes: Int): ByteArray?
-}
-
-/**
- * Runs one SAF/ContentResolver call and returns [fallback] when the provider fails for any
- * non-fatal reason. Providers throw far more than the documented SecurityException/IOException
- * for content that is gone: a document that was deleted between scan and probe crashes the
- * tree-containment resolution with IllegalArgumentException —
- * "Failed to determine if primary:.../x.pdf is child of primary:...: FileNotFoundException:
- * Missing file" — observed on device (M6). Since every SAF call here is a probe of "can I
- * still read this?", such a failure means unreadable, not a crash. Coroutine cancellation
- * and fatal VM errors (OutOfMemoryError, LinkageError, ...) still propagate.
- */
-internal inline fun <T> safProbe(fallback: T, block: () -> T): T = try {
-    block()
-} catch (e: CancellationException) {
-    throw e
-} catch (e: VirtualMachineError) {
-    throw e
-} catch (e: LinkageError) {
-    throw e
-} catch (_: Throwable) {
-    fallback
 }
 
 /** ContentResolver-backed implementation. All I/O runs on [ioDispatcher]. */

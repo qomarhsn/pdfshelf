@@ -24,10 +24,26 @@ class LicenseRegistryTest {
             "licenses/gpl-3.0.txt",
             "licenses/apache-2.0.txt",
             "licenses/bsd-3-clause-pdfium.txt",
+            "licenses/bsd-3-clause-protobuf.txt",
             "licenses/ofl-1.1.txt",
         )
         assertEquals(covered, LicenseRegistry.all.map { it.assetPath }.toSet())
     }
+
+    /** Every runtime dependency family resolved by the M8 audit has its own row (STATE.md). */
+    @Test
+    fun `every audited dependency family has a row`() {
+        val ids = LicenseRegistry.all.map { it.id }
+        assertTrue(
+            "missing rows: " + (AUDITED_FAMILIES - ids.toSet()),
+            ids.containsAll(AUDITED_FAMILIES),
+        )
+    }
+
+    private val AUDITED_FAMILIES = setOf(
+        "pdfshelf", "androidx", "kotlin", "pdfiumandroidkt", "pdfium", "guava", "literata",
+        "okio", "protobuf", "googleannotations",
+    )
 
     @Test
     fun `lookup by id finds entries`() {

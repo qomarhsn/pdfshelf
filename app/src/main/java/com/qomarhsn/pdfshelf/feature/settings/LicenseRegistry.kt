@@ -6,7 +6,11 @@ import com.qomarhsn.pdfshelf.R
 /**
  * One bundled component shown on the licences screen (PRD F12: open-source licences,
  * offline). The full licence texts live in `assets/licenses/`; Literata's OFL text ships
- * with the font and is copied there so both stay together.
+ * with the font and is copied there so both stay together. One row per dependency family of
+ * the resolved runtime classpath (M8 audit, see .plan/STATE.md): the "Kotlin" row covers the
+ * stdlib, kotlinx.coroutines, kotlinx.serialization and atomicfu; "Guava" covers its
+ * failureaccess/listenablefuture companions; the annotations row covers the Error Prone,
+ * JSpecify and J2ObjC jars AndroidX and Guava bring along.
  */
 data class LicenseEntry(
     val id: String,
@@ -53,6 +57,24 @@ object LicenseRegistry {
         LicenseEntry(
             id = "guava",
             nameRes = R.string.license_guava_name,
+            licenseLabelRes = R.string.license_label_apache,
+            assetPath = "licenses/apache-2.0.txt",
+        ),
+        LicenseEntry(
+            id = "okio",
+            nameRes = R.string.license_okio_name,
+            licenseLabelRes = R.string.license_label_apache,
+            assetPath = "licenses/apache-2.0.txt",
+        ),
+        LicenseEntry(
+            id = "protobuf",
+            nameRes = R.string.license_protobuf_name,
+            licenseLabelRes = R.string.license_label_bsd,
+            assetPath = "licenses/bsd-3-clause-protobuf.txt",
+        ),
+        LicenseEntry(
+            id = "googleannotations",
+            nameRes = R.string.license_googleannotations_name,
             licenseLabelRes = R.string.license_label_apache,
             assetPath = "licenses/apache-2.0.txt",
         ),

@@ -1,6 +1,7 @@
 package com.qomarhsn.pdfshelf
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -49,6 +50,21 @@ class MainActivity : ComponentActivity() {
         val uri = intent.data ?: return
         val scheme = uri.scheme?.lowercase() ?: return
         if (scheme != "content" && scheme != "file") return
+        persistReadGrant(intent, uri)
         externalDocument = ExternalDocument(uri.toString(), ++deliveries)
+    }
+
+    /**
+     * Keep the borrowed file readable after the reader is reopened (PRD F2). Providers that
+     * offer a persistable grant accept this; the rest simply lose access at process death,
+     * which is why an imported book can still be marked missing and relinked.
+     */
+    private fun persistReadGrant(intent: Intent, uri: Uri) {
+        if (intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION == 0) return
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: SecurityException) {
+            // Not a persistable grant; the transient permission lasts for this delivery.
+        }
     }
 }

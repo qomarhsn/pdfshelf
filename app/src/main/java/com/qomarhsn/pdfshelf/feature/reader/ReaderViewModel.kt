@@ -438,6 +438,8 @@ class ReaderViewModel(
         val span = SelectionMath.span(anchor, focus, text.length)
         if (span.isEmpty()) return null
         val rects = open.rects(page, span.first, span.last - span.first + 1)
+        // A selection with no on-page geometry could be saved but never drawn or found again.
+        if (rects.isEmpty()) return null
         return TextSelection(
             page = page,
             anchor = span.first,

@@ -491,6 +491,28 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `a word the engine cannot place on the page is not selectable`() = runTest(dispatcher) {
+        book("b1")
+        engine.outcomes += OpenOutcome.Opened(
+            FakePdfSession(
+                sizeList = listOf(PdfPageSize(200, 100)),
+                pageTexts = listOf("The quick brown fox"),
+                selectionRects = { _, _, _ -> emptyList() },
+                hitTest = { _, _, _ -> 6 },
+            ),
+        )
+        val vm = viewModel("b1")
+        vm.awaitPhase(ReaderPhase.READY)
+
+        vm.beginSelection(page = 0, x = 0.2f, y = 0.2f)
+        advanceUntilIdle()
+
+        assertNull("no tint means no selection and no dead highlight row", vm.state.value.selection)
+        assertFalse(vm.state.value.canHighlight)
+        assertTrue(vm.state.value.highlights.isEmpty())
+    }
+
+    @Test
     fun `a selection is stored with normalized rects and can be recolored, noted and deleted`() = runTest(dispatcher) {
         book("b1")
         engine.outcomes += OpenOutcome.Opened(selectableSession())

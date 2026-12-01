@@ -9,6 +9,8 @@ import com.qomarhsn.pdfshelf.PdfshelfApplication
 import com.qomarhsn.pdfshelf.core.database.BookEntity
 import com.qomarhsn.pdfshelf.core.database.HighlightEntity
 import com.qomarhsn.pdfshelf.core.database.HighlightRects
+import com.qomarhsn.pdfshelf.core.common.MemoryLevel
+import com.qomarhsn.pdfshelf.core.common.MemoryPressure
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
 import com.qomarhsn.pdfshelf.core.datastore.SettingsRepository
 import com.qomarhsn.pdfshelf.core.pdf.OpenOutcome
@@ -143,6 +145,12 @@ class ReaderViewModel(
                 .distinctUntilChanged()
                 .debounce(saveDebounceMs)
                 .collect { saveNow(it) }
+        }
+        // M8: when the system asks for memory (UI hidden, device running low) the page and tile
+        // caches are dropped; visible pages keep their own bitmap references and re-render on
+        // the next visit, so nothing the user is looking at blinks out.
+        viewModelScope.launch {
+            MemoryPressure.levels.collect { if (it != MemoryLevel.NONE) _renderer.value?.clear() }
         }
     }
 

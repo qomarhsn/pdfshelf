@@ -24,7 +24,18 @@ object CoverBitmapCache {
     suspend fun bitmap(path: String): Bitmap? {
         cache.get(path)?.let { return it }
         return withContext(Dispatchers.IO) {
-            runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+            try {
+                BitmapFactory.decodeFile(path)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: OutOfMemoryError) {
+                null
+            }
         }?.also { cache.put(path, it) }
+    }
+
+    /** Drops every decoded cover; a composable still drawing one keeps its own reference (M8). */
+    fun clear() {
+        cache.evictAll()
     }
 }

@@ -48,6 +48,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -401,6 +402,43 @@ class ReaderViewModelTest {
         assertTrue(vm.state.value.night)
         vm.setKeepScreenOn(true)
         assertTrue(vm.awaitState { it.keepScreenOn }.keepScreenOn)
+    }
+
+    // ---- M8: low memory ----------------------------------------------------------------
+
+    /** The system asking for memory empties the page and tile caches; pages re-render on demand. */
+    @Test
+    fun `a memory trim clears the renderer caches`() = runTest(dispatcher) {
+        book("b1")
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession())
+        val pages = FakeBitmapCache()
+        val tiles = FakeBitmapCache()
+        val vm = ReaderViewModel(
+            initialBookId = "b1",
+            externalUri = null,
+            repository = repository(),
+            settings = settings(),
+            addBooks = null,
+            appScope = appScope,
+            rendererFactory = { session, sizes -> PageRenderer(session, sizes, pages, tiles) },
+        ).also { created -> store.put(created, created) }
+        vm.awaitPhase(ReaderPhase.READY)
+        val renderer = vm.renderer.value ?: error("no renderer")
+        renderer.page(0, 720, 960)
+        renderer.tile(0, 1440, 1920, com.qomarhsn.pdfshelf.core.pdf.PixelRegion(0, 0, 512, 512), "250")
+        assertNotNull(pages.peek("0:720:960"))
+        assertNotNull(tiles.peek("0:250:0,0 512x512"))
+
+        com.qomarhsn.pdfshelf.core.common.MemoryPressure.publish(com.qomarhsn.pdfshelf.core.common.MemoryLevel.UI_HIDDEN)
+        runCurrent()
+        assertNull("pages evicted when the UI is hidden", pages.peek("0:720:960"))
+        assertNull(tiles.peek("0:250:0,0 512x512"))
+
+        renderer.page(1, 720, 960)
+        assertNotNull(pages.peek("1:720:960"))
+        com.qomarhsn.pdfshelf.core.common.MemoryPressure.publish(com.qomarhsn.pdfshelf.core.common.MemoryLevel.RUNNING_LOW)
+        runCurrent()
+        assertNull(pages.peek("1:720:960"))
     }
 
     // ---- M5: search (PRD F6) -------------------------------------------------------

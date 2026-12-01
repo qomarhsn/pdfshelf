@@ -36,7 +36,9 @@ class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
     val database: PdfshelfDatabase by lazy {
-        Room.databaseBuilder(appContext, PdfshelfDatabase::class.java, PdfshelfDatabase.NAME).build()
+        Room.databaseBuilder(appContext, PdfshelfDatabase::class.java, PdfshelfDatabase.NAME)
+            .addMigrations(*PdfshelfDatabase.MIGRATIONS)
+            .build()
     }
 
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(appContext) }

@@ -88,10 +88,12 @@ android {
     }
 }
 
-// Room schema export: app/schemas/<Database>/<version>.json, committed for future migration tests (M8).
+// Room schema export: app/schemas/<Database>/<version>.json, committed for migration tests.
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
+// MigrationTestHelper builds an old database from those JSON files, so they ship as test assets.
+android.sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
 
 // Offline guarantee (AGENTS.md rule 2, ARCHITECTURE Build and release): every merged manifest
 // must stay free of the INTERNET permission, and no main source may use a networking API. Each
@@ -218,6 +220,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

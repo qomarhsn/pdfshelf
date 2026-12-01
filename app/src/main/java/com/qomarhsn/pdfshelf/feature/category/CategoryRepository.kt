@@ -51,6 +51,9 @@ class CategoryRepository(
 
     suspend fun byId(id: String): CategoryEntity? = categories.byId(id)
 
+    /** Flat snapshot, for planners that must not race the tree they are about to extend. */
+    suspend fun all(): List<CategoryEntity> = categories.all()
+
     /** New siblings sort after the current maximum of their level. */
     suspend fun create(
         name: String,

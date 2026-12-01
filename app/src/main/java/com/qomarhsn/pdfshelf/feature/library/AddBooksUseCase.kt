@@ -49,9 +49,15 @@ class AddBooksUseCase(
         uris: List<String>,
         categoryId: String? = null,
         force: Boolean = false,
-    ): List<AddResult> = uris.map { addOne(it, categoryId, force) }
+        treeUri: String? = null,
+    ): List<AddResult> = uris.map { addOne(it, categoryId, force, treeUri) }
 
-    private suspend fun addOne(uri: String, categoryId: String?, force: Boolean): AddResult {
+    private suspend fun addOne(
+        uri: String,
+        categoryId: String?,
+        force: Boolean,
+        treeUri: String?,
+    ): AddResult {
         saf.persistPermission(uri)
 
         val meta = saf.fileMeta(uri) ?: return AddResult.Failed(uri, AddFailure.UNREADABLE_FILE)
@@ -93,7 +99,7 @@ class AddBooksUseCase(
         val book = BookEntity(
             id = bookId,
             uri = uri,
-            treeUri = null,
+            treeUri = treeUri,
             displayName = displayName,
             title = BookTitles.derive(metaTitle, displayName),
             pageCount = pageCount,

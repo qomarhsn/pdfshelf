@@ -175,8 +175,13 @@ class PdfiumEngine(
                     deviceX = deviceX,
                     deviceY = deviceY,
                 ) ?: return@withContext -1
-                val found: Int? = textPage.textPageGetCharIndexAtPos(point.x.toDouble(), point.y.toDouble(), 2.0, 2.0)
-                if (found == null || found < 0) -1 else found
+                // A finger is wider than a glyph, and line gaps are wider still at small zoom:
+                // a precise tap wins, a tap between lines finds the nearest line.
+                suspend fun at(xTolerance: Double, yTolerance: Double): Int? =
+                    textPage.textPageGetCharIndexAtPos(point.x.toDouble(), point.y.toDouble(), xTolerance, yTolerance)
+                        ?.takeIf { it >= 0 }
+
+                at(3.0, 3.0) ?: nearestChar(textPage, point.x.toDouble(), point.y.toDouble())
             } finally {
                 textPage.safeClose()
             }
@@ -249,6 +254,19 @@ class PdfiumEngine(
                 ).normalized()
             }
             return rects
+        }
+
+        /**
+         * The closest character within a finger's reach of a tap that landed between lines:
+         * the wide lookup alone would also snap from far away, so the box distance is checked.
+         */
+        private suspend fun nearestChar(textPage: PdfTextPageKt, x: Double, y: Double): Int {
+            val candidate = textPage.textPageGetCharIndexAtPos(x, y, 6.0, 24.0) ?: return -1
+            if (candidate < 0) return -1
+            val box = textPage.textPageGetCharBox(candidate) ?: return -1
+            val dx = maxOf(box.left - x, 0.0, x - box.right)
+            val dy = maxOf(box.bottom - y, 0.0, y - box.top)
+            return if (dx <= 6.0 && dy <= 12.0) candidate else -1
         }
 
         private fun ensureOpen() {

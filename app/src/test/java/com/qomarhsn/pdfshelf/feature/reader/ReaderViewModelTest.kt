@@ -382,6 +382,25 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `selecting text closes the search field`() = runTest(dispatcher) {
+        book("b1")
+        engine.outcomes += OpenOutcome.Opened(selectableSession(searchHits = listOf(hit(0))))
+        val vm = viewModel("b1")
+        vm.awaitPhase(ReaderPhase.READY)
+        vm.openSearch()
+        vm.setSearchQuery("foot")
+        advanceTimeBy(ReaderViewModel.SEARCH_DEBOUNCE_MS + 1)
+        runCurrent()
+        vm.awaitState { it.search.count == 1 }
+
+        vm.beginSelection(page = 0, x = 0.2f, y = 0.2f)
+        val state = vm.awaitState { it.selection != null }
+        assertFalse(state.search.open)
+        assertEquals(0, state.search.count)
+        assertEquals(-1, state.search.current)
+    }
+
+    @Test
     fun `search debounces typing and closing drops the results`() = runTest(dispatcher) {
         book("b1")
         val session = FakePdfSession(searchHits = listOf(hit(0)))
@@ -429,9 +448,13 @@ class ReaderViewModelTest {
 
     // ---- M5: selection and highlights (PRD F7) -------------------------------------
 
-    private fun selectableSession(text: String = "The quick brown fox") = FakePdfSession(
+    private fun selectableSession(
+        text: String = "The quick brown fox",
+        searchHits: List<SearchHit> = emptyList(),
+    ) = FakePdfSession(
         sizeList = listOf(PdfPageSize(200, 100)),
         pageTexts = listOf(text),
+        searchHits = searchHits,
         selectionRects = { _, _, _ -> listOf(PageRect(0.1f, 0.2f, 0.5f, 0.25f)) },
         hitTest = { _, x, _ -> if (x < 0.5f) 6 else 18 },
     )
@@ -504,6 +527,27 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `adding a highlight with a note opens the editor on the new row`() = runTest(dispatcher) {
+        book("b1")
+        engine.outcomes += OpenOutcome.Opened(selectableSession())
+        val vm = viewModel("b1")
+        vm.awaitPhase(ReaderPhase.READY)
+
+        vm.beginSelection(page = 0, x = 0.2f, y = 0.2f)
+        vm.awaitState { it.selection != null }
+        vm.addHighlight(colorIndex = 3, thenEdit = true)
+        val stored = vm.awaitState { it.highlights.size == 1 && it.editingHighlightId != null }
+        val row = stored.highlights.single()
+        assertEquals("the editor opens on the saved highlight", row.id, stored.editingHighlightId)
+        assertEquals(3, row.colorIndex)
+
+        vm.setHighlightNote(row.id, "check this")
+        vm.closeHighlightEditor()
+        val edited = vm.awaitState { it.highlights.single().note == "check this" }
+        assertNull("the editor is closed", edited.editingHighlightId)
+    }
+
+    @Test
     fun `highlights are reloaded when the reader opens again`() = runTest(dispatcher) {
         book("b1")
         db.highlights.value += HighlightEntity(
@@ -526,6 +570,11 @@ class ReaderViewModelTest {
         val jump = vm.jumps.value ?: error("no jump")
         assertEquals(4, jump.page)
         assertEquals(0.3f, jump.offset, 0.001f)
+
+        vm.openSheet(ReaderSheet.CONTENTS)
+        assertEquals("no outline, so contents opens on bookmarks", ContentsTab.BOOKMARKS, vm.state.value.contentsTab)
+        vm.setContentsTab(ContentsTab.HIGHLIGHTS)
+        assertEquals(ContentsTab.HIGHLIGHTS, vm.state.value.contentsTab)
     }
 
     @Test

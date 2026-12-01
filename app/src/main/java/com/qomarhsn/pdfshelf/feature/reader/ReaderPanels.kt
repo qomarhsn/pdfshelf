@@ -1,7 +1,10 @@
 package com.qomarhsn.pdfshelf.feature.reader
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,13 +12,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,7 +48,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -50,56 +63,67 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.qomarhsn.pdfshelf.R
 import com.qomarhsn.pdfshelf.core.database.BookmarkEntity
+import com.qomarhsn.pdfshelf.core.database.HighlightEntity
 import com.qomarhsn.pdfshelf.core.pdf.PdfOutlineEntry
 
-/** Which tab the contents sheet opens on. */
-private enum class ContentsTab { CONTENTS, BOOKMARKS }
-
 /**
- * Contents and bookmarks as tabs in one modal sheet (UX screen 6; Highlights joins in M5).
- * The contents tab is omitted when the PDF has no outline.
+ * Contents, bookmarks and highlights as tabs in one modal sheet (UX screen 6). Structures with
+ * nothing in them are left out, so a PDF without an outline opens straight on Bookmarks.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContentsSheet(
     outline: List<PdfOutlineEntry>,
     bookmarks: List<BookmarkEntity>,
+    highlights: List<HighlightEntity>,
     currentPage: Int,
     canBookmark: Boolean,
+    tab: ContentsTab,
+    onTab: (ContentsTab) -> Unit,
     onJump: (Int) -> Unit,
     onEditLabel: (BookmarkEntity) -> Unit,
+    onJumpHighlight: (HighlightEntity) -> Unit,
+    onEditHighlight: (HighlightEntity) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val hasOutline = outline.isNotEmpty()
-    var tab by rememberSaveable { mutableStateOf(if (hasOutline) ContentsTab.CONTENTS else ContentsTab.BOOKMARKS) }
+    val tabs = buildList {
+        if (outline.isNotEmpty()) add(ContentsTab.CONTENTS)
+        add(ContentsTab.BOOKMARKS)
+        add(ContentsTab.HIGHLIGHTS)
+    }
+    val selected = if (tab in tabs) tab else tabs.first()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            if (hasOutline) {
-                TabRow(selectedTabIndex = tab.ordinal) {
-                    Tab(
-                        selected = tab == ContentsTab.CONTENTS,
-                        onClick = { tab = ContentsTab.CONTENTS },
-                        text = { Text(stringResource(R.string.reader_sheet_contents)) },
-                    )
-                    Tab(
-                        selected = tab == ContentsTab.BOOKMARKS,
-                        onClick = { tab = ContentsTab.BOOKMARKS },
-                        text = { Text(stringResource(R.string.reader_sheet_bookmarks)) },
-                    )
+            if (tabs.size > 1) {
+                TabRow(selectedTabIndex = tabs.indexOf(selected)) {
+                    tabs.forEach { entry ->
+                        Tab(
+                            selected = entry == selected,
+                            onClick = { onTab(entry) },
+                            text = { Text(stringResource(tabLabel(entry))) },
+                        )
+                    }
                 }
             } else {
                 Text(
-                    text = stringResource(R.string.reader_sheet_bookmarks),
+                    text = stringResource(tabLabel(selected)),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                 )
             }
-            when (tab) {
+            when (selected) {
                 ContentsTab.CONTENTS -> OutlineList(outline, currentPage, onJump)
                 ContentsTab.BOOKMARKS -> BookmarkList(bookmarks, canBookmark, onJump, onEditLabel)
+                ContentsTab.HIGHLIGHTS -> HighlightList(highlights, canBookmark, onJumpHighlight, onEditHighlight)
             }
         }
     }
+}
+
+private fun tabLabel(tab: ContentsTab): Int = when (tab) {
+    ContentsTab.CONTENTS -> R.string.reader_sheet_contents
+    ContentsTab.BOOKMARKS -> R.string.reader_sheet_bookmarks
+    ContentsTab.HIGHLIGHTS -> R.string.reader_sheet_highlights
 }
 
 @Composable
@@ -199,6 +223,170 @@ private fun BookmarkList(
             }
         }
     }
+}
+
+/** Saved highlights of this book: colour, the selected text, page, note, and an edit action. */
+@Composable
+private fun HighlightList(
+    highlights: List<HighlightEntity>,
+    inLibrary: Boolean,
+    onJump: (HighlightEntity) -> Unit,
+    onEdit: (HighlightEntity) -> Unit,
+) {
+    if (highlights.isEmpty()) {
+        Text(
+            text = stringResource(
+                if (inLibrary) R.string.reader_highlights_empty else R.string.reader_highlights_empty_external,
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        return
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().height(420.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 8.dp, bottom = 24.dp),
+    ) {
+        items(highlights, key = { it.id }) { highlight ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onJump(highlight) }
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.BorderColor,
+                    contentDescription = stringResource(HighlightPalette.label(highlight.colorIndex)),
+                    tint = Color(HighlightPalette.color(highlight.colorIndex)),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = highlight.textSnippet,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.reader_bookmark_page, highlight.page.toInt() + 1),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (!highlight.note.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.Notes,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = highlight.note,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = { onEdit(highlight) }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = stringResource(R.string.cd_highlight_edit),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One saved highlight: recolor it, write a note, or delete it (PRD F7). */
+@Composable
+fun HighlightDialog(
+    highlight: HighlightEntity,
+    onColor: (Int) -> Unit,
+    onSaveNote: (String?) -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var note by remember(highlight.id) { mutableStateOf(highlight.note.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.reader_highlight_title)) },
+        text = {
+            Column {
+                Text(
+                    text = highlight.textSnippet,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontStyle = FontStyle.Italic,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                SheetLabel(stringResource(R.string.reader_highlight_color))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    HighlightPalette.colors.forEachIndexed { index, argb ->
+                        val label = stringResource(HighlightPalette.label(index))
+                        val isSelected = index == highlight.colorIndex
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .clickable { onColor(index) }
+                                .semantics {
+                                    contentDescription = label
+                                    selected = isSelected
+                                },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(argb))
+                                    .border(
+                                        width = if (isSelected) 2.dp else 1.dp,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+                                        },
+                                        shape = CircleShape,
+                                    ),
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text(stringResource(R.string.reader_highlight_note)) },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSaveNote(note) }) { Text(stringResource(R.string.action_save)) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDelete) {
+                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+                }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            }
+        },
+    )
 }
 
 /** Label editor for one bookmark: save a label or delete the bookmark. */

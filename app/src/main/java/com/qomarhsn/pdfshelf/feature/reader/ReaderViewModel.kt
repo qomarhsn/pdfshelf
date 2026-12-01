@@ -275,7 +275,16 @@ class ReaderViewModel(
 
     fun setChrome(visible: Boolean) = _state.update { it.copy(chromeVisible = visible) }
 
-    fun openSheet(sheet: ReaderSheet?) = _state.update { it.copy(sheet = sheet) }
+    fun openSheet(sheet: ReaderSheet?) = _state.update {
+        val tab = when (sheet) {
+            ReaderSheet.BOOKMARKS -> ContentsTab.BOOKMARKS
+            ReaderSheet.CONTENTS -> if (it.hasOutline) ContentsTab.CONTENTS else ContentsTab.BOOKMARKS
+            else -> it.contentsTab
+        }
+        it.copy(sheet = sheet, contentsTab = tab)
+    }
+
+    fun setContentsTab(tab: ContentsTab) = _state.update { it.copy(contentsTab = tab) }
 
     // ---- Bookmarks (PRD F8) ----------------------------------------------------------
 
@@ -296,7 +305,9 @@ class ReaderViewModel(
 
     // ---- Search (PRD F6) ------------------------------------------------------------
 
-    fun openSearch() = _state.update { it.copy(search = it.search.copy(open = true), chromeVisible = true) }
+    fun openSearch() = _state.update {
+        it.copy(search = it.search.copy(open = true), chromeVisible = true, sheet = null)
+    }
 
     /** Closing the field drops the results and stops a running PDFium search. */
     fun closeSearch() {
@@ -397,9 +408,8 @@ class ReaderViewModel(
                 return@launch
             }
             val selection = selectionFor(open, page, word.first, word.last)
-            _state.update {
-                it.copy(selection = selection, search = it.search.copy(open = false), editingHighlightId = null)
-            }
+            closeSearch()
+            _state.update { it.copy(selection = selection, editingHighlightId = null) }
         }
     }
 
@@ -439,12 +449,15 @@ class ReaderViewModel(
 
     fun clearSelection() = _state.update { it.copy(selection = null) }
 
-    /** Saves the current selection in [colorIndex] (PRD F7); library books only. */
-    fun addHighlight(colorIndex: Int) {
+    /**
+     * Saves the current selection in [colorIndex] (PRD F7); library books only. With [thenEdit]
+     * the note editor opens on the new highlight, so "add a note" saves and asks in one go.
+     */
+    fun addHighlight(colorIndex: Int, thenEdit: Boolean = false) {
         val selection = _state.value.selection ?: return
         val bookId = currentBookId.value ?: return
         viewModelScope.launch {
-            repository.addHighlight(
+            val saved = repository.addHighlight(
                 bookId = bookId,
                 page = selection.page,
                 colorIndex = colorIndex,
@@ -452,7 +465,9 @@ class ReaderViewModel(
                 snippet = selection.text,
                 note = null,
             )
-            _state.update { it.copy(selection = null) }
+            _state.update {
+                it.copy(selection = null, editingHighlightId = if (thenEdit) saved.id else null)
+            }
         }
     }
 

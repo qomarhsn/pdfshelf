@@ -63,6 +63,11 @@ fun ContinuousReader(
     fit: PageFit,
     night: Boolean,
     trueBlack: Boolean,
+    highlights: List<HighlightMark>,
+    searchMarks: List<SearchMark>,
+    selection: TextSelection?,
+    onLongPress: (page: Int, x: Float, y: Float) -> Unit,
+    onSelectionDrag: (start: Boolean, page: Int, x: Float, y: Float) -> Unit,
     jumps: StateFlow<ReaderJump?>,
     onJumpConsumed: () -> Unit,
     onPosition: (ReaderPosition) -> Unit,
@@ -213,6 +218,11 @@ fun ContinuousReader(
                             showTiles = TileMath.usesTiles(zoom),
                             night = night,
                             trueBlack = trueBlack,
+                            highlights = highlights.filter { it.page == index },
+                            hits = searchMarks.filter { it.page == index },
+                            selection = selection?.takeIf { it.page == index },
+                            onLongPress = { x, y -> onLongPress(index, x, y) },
+                            onSelectionDrag = { start, x, y -> onSelectionDrag(start, index, x, y) },
                         )
                         Spacer(modifier = Modifier.height(PAGE_GAP))
                     }

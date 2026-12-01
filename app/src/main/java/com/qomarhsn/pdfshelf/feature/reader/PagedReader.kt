@@ -42,6 +42,11 @@ fun PagedReader(
     pageZoom: Map<Int, Float>,
     night: Boolean,
     trueBlack: Boolean,
+    highlights: List<HighlightMark>,
+    searchMarks: List<SearchMark>,
+    selection: TextSelection?,
+    onLongPress: (page: Int, x: Float, y: Float) -> Unit,
+    onSelectionDrag: (start: Boolean, page: Int, x: Float, y: Float) -> Unit,
     jumps: StateFlow<ReaderJump?>,
     onJumpConsumed: () -> Unit,
     onPosition: (ReaderPosition) -> Unit,
@@ -88,6 +93,11 @@ fun PagedReader(
                 viewportH = viewportH,
                 night = night,
                 trueBlack = trueBlack,
+                highlights = highlights.filter { it.page == page },
+                hits = searchMarks.filter { it.page == page },
+                selection = selection?.takeIf { it.page == page },
+                onLongPress = { x, y -> onLongPress(page, x, y) },
+                onSelectionDrag = { start, x, y -> onSelectionDrag(start, page, x, y) },
                 onTap = onTap,
                 onZoomChanged = { onZoomChanged(page, it) },
             )
@@ -108,6 +118,11 @@ private fun PagedPage(
     viewportH: Int,
     night: Boolean,
     trueBlack: Boolean,
+    highlights: List<HighlightMark>,
+    hits: List<SearchMark>,
+    selection: TextSelection?,
+    onLongPress: (x: Float, y: Float) -> Unit,
+    onSelectionDrag: (start: Boolean, x: Float, y: Float) -> Unit,
     onTap: () -> Unit,
     onZoomChanged: (Float) -> Unit,
 ) {
@@ -193,6 +208,11 @@ private fun PagedPage(
             showTiles = TileMath.usesTiles(zoom),
             night = night,
             trueBlack = trueBlack,
+            highlights = highlights,
+            hits = hits,
+            selection = selection,
+            onLongPress = onLongPress,
+            onSelectionDrag = onSelectionDrag,
             modifier = Modifier
                 .align(Alignment.Center)
                 .graphicsLayer {

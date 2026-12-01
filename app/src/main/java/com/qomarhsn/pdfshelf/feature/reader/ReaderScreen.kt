@@ -1,6 +1,8 @@
 package com.qomarhsn.pdfshelf.feature.reader
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FormatSize
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Toc
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,10 +53,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +76,7 @@ import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
 import com.qomarhsn.pdfshelf.core.pdf.NightFilter
 import com.qomarhsn.pdfshelf.core.ui.ErrorState
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -92,6 +99,9 @@ fun ReaderScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val renderer by viewModel.renderer.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val copiedMessage = stringResource(R.string.reader_selection_copied)
 
     KeepScreenOn(state.keepScreenOn)
     val ready = state.phase == ReaderPhase.READY
@@ -107,8 +117,15 @@ fun ReaderScreen(
             viewModel.flush()
         }
     }
-    BackHandler(enabled = state.sheet != null || (ready && !state.chromeVisible)) {
-        if (state.sheet != null) viewModel.openSheet(null) else viewModel.setChrome(true)
+    BackHandler(
+        enabled = state.sheet != null || state.selection != null || state.search.open || (ready && !state.chromeVisible),
+    ) {
+        when {
+            state.sheet != null -> viewModel.openSheet(null)
+            state.selection != null -> viewModel.clearSelection()
+            state.search.open -> viewModel.closeSearch()
+            else -> viewModel.setChrome(true)
+        }
     }
 
     val addedMessage = stringResource(R.string.reader_added_to_library)
@@ -143,7 +160,13 @@ fun ReaderScreen(
                     onPosition = viewModel::updatePosition,
                     onZoomChanged = viewModel::setZoom,
                     onPageZoomChanged = viewModel::setPageZoom,
-                    onTap = viewModel::toggleChrome,
+                    onLongPress = viewModel::beginSelection,
+                    onSelectionDrag = { start, page, x, y ->
+                        if (start) viewModel.dragSelectionStart(page, x, y) else viewModel.dragSelectionEnd(page, x, y)
+                    },
+                    onTap = {
+                        if (state.selection != null) viewModel.clearSelection() else viewModel.toggleChrome()
+                    },
                 )
             }
             ReaderPhase.PASSWORD, ReaderPhase.MISSING, ReaderPhase.CORRUPT -> Unit
@@ -158,7 +181,39 @@ fun ReaderScreen(
             onOpenSheet = viewModel::openSheet,
             onJump = viewModel::jumpTo,
             onAddToLibrary = viewModel::addToLibrary,
+            onSearch = viewModel::openSearch,
         )
+
+        if (state.search.open) {
+            ReaderSearchBar(
+                search = state.search,
+                onQuery = viewModel::setSearchQuery,
+                onMatchCase = viewModel::setSearchMatchCase,
+                onPrev = viewModel::searchPrev,
+                onNext = viewModel::searchNext,
+                onClose = viewModel::closeSearch,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
+
+        val selection = state.selection
+        if (ready && selection != null) {
+            ReaderSelectionBar(
+                canHighlight = state.canHighlight,
+                onCopy = {
+                    val clip = context.getSystemService(ClipboardManager::class.java)
+                    clip?.setPrimaryClip(ClipData.newPlainText("PDFshelf", selection.text))
+                    scope.launch { snackbar.showSnackbar(copiedMessage) }
+                },
+                onColor = viewModel::addHighlight,
+                onNote = { viewModel.addHighlight(colorIndex = 0, thenEdit = true) },
+                onDismiss = viewModel::clearSelection,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = if (state.chromeVisible) 112.dp else 20.dp),
+            )
+        }
 
         when (state.phase) {
             ReaderPhase.PASSWORD -> PasswordDialog(
@@ -187,13 +242,21 @@ fun ReaderScreen(
             ReaderSheet.CONTENTS, ReaderSheet.BOOKMARKS -> ContentsSheet(
                 outline = state.outline,
                 bookmarks = state.bookmarks,
+                highlights = state.highlights,
                 currentPage = state.currentPage,
                 canBookmark = state.inLibrary,
+                tab = state.contentsTab,
+                onTab = viewModel::setContentsTab,
                 onJump = { page ->
                     viewModel.openSheet(null)
                     viewModel.jumpTo(page)
                 },
                 onEditLabel = viewModel::openBookmarkEditor,
+                onJumpHighlight = { highlight ->
+                    viewModel.openSheet(null)
+                    viewModel.jumpToHighlight(highlight)
+                },
+                onEditHighlight = viewModel::openHighlightEditor,
                 onDismiss = { viewModel.openSheet(null) },
             )
             ReaderSheet.DISPLAY -> DisplaySheet(
@@ -218,6 +281,21 @@ fun ReaderScreen(
                 onDismiss = { viewModel.openSheet(null) },
             )
             null -> Unit
+        }
+        state.highlights.firstOrNull { it.id == state.editingHighlightId }?.let { highlight ->
+            HighlightDialog(
+                highlight = highlight,
+                onColor = { index -> viewModel.setHighlightColor(highlight.id, index) },
+                onSaveNote = { note ->
+                    viewModel.setHighlightNote(highlight.id, note)
+                    viewModel.closeHighlightEditor()
+                },
+                onDelete = {
+                    viewModel.deleteHighlight(highlight.id)
+                    viewModel.closeHighlightEditor()
+                },
+                onDismiss = viewModel::closeHighlightEditor,
+            )
         }
         state.bookmarks.firstOrNull { it.id == state.editingBookmarkId }?.let { bookmark ->
             BookmarkLabelDialog(
@@ -245,8 +323,12 @@ internal fun ReaderPages(
     onPosition: (ReaderPosition) -> Unit,
     onZoomChanged: (Float) -> Unit,
     onPageZoomChanged: (Int, Float) -> Unit,
+    onLongPress: (Int, Float, Float) -> Unit = { _, _, _ -> },
+    onSelectionDrag: (Boolean, Int, Float, Float) -> Unit = { _, _, _, _ -> },
     onTap: () -> Unit,
 ) {
+    val marks = remember(state.highlights) { state.highlightMarks() }
+    val searchMarks = remember(state.search.hits, state.search.current) { state.searchMarks() }
     when (state.mode) {
         ReadingMode.CONTINUOUS -> ContinuousReader(
             renderer = renderer,
@@ -255,6 +337,11 @@ internal fun ReaderPages(
             fit = state.fit,
             night = state.night,
             trueBlack = state.trueBlack,
+            highlights = marks,
+            searchMarks = searchMarks,
+            selection = state.selection,
+            onLongPress = onLongPress,
+            onSelectionDrag = onSelectionDrag,
             jumps = jumps,
             onJumpConsumed = onJumpConsumed,
             onPosition = onPosition,
@@ -268,6 +355,11 @@ internal fun ReaderPages(
             pageZoom = state.pageZoom,
             night = state.night,
             trueBlack = state.trueBlack,
+            highlights = marks,
+            searchMarks = searchMarks,
+            selection = state.selection,
+            onLongPress = onLongPress,
+            onSelectionDrag = onSelectionDrag,
             jumps = jumps,
             onJumpConsumed = onJumpConsumed,
             onPosition = onPosition,
@@ -308,12 +400,13 @@ private fun ReaderChrome(
     onOpenSheet: (ReaderSheet?) -> Unit,
     onJump: (Int) -> Unit,
     onAddToLibrary: () -> Unit,
+    onSearch: () -> Unit,
 ) {
     val ready = state.phase == ReaderPhase.READY
     val showChrome = !ready || state.chromeVisible
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
-            visible = showChrome,
+            visible = showChrome && !state.search.open,
             enter = fadeIn() + slideInVertically { -it },
             exit = fadeOut() + slideOutVertically { -it },
             modifier = Modifier.align(Alignment.TopCenter),
@@ -331,6 +424,12 @@ private fun ReaderChrome(
                 },
                 actions = {
                     if (ready) {
+                        IconButton(onClick = onSearch) {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = stringResource(R.string.reader_search_open),
+                            )
+                        }
                         IconButton(onClick = onBookmark, enabled = state.inLibrary) {
                             Icon(
                                 imageVector = if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,

@@ -3,6 +3,7 @@ package com.qomarhsn.pdfshelf.feature.reader
 import androidx.compose.runtime.Immutable
 import com.qomarhsn.pdfshelf.core.database.BookmarkEntity
 import com.qomarhsn.pdfshelf.core.database.HighlightEntity
+import com.qomarhsn.pdfshelf.core.database.HighlightRects
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
 import com.qomarhsn.pdfshelf.core.pdf.PageRect
 import com.qomarhsn.pdfshelf.core.pdf.PdfOutlineEntry
@@ -17,6 +18,9 @@ enum class PageFit { WIDTH, PAGE }
 
 /** Bottom sheets the reader can show one at a time. */
 enum class ReaderSheet { CONTENTS, BOOKMARKS, DISPLAY, JUMP }
+
+/** Tabs of the contents sheet (UX screen 6): the outline, saved bookmarks, saved highlights. */
+enum class ContentsTab { CONTENTS, BOOKMARKS, HIGHLIGHTS }
 
 /** "Add to library" outcome for a document opened from outside the library (PRD F2). */
 enum class LibraryAdd { NONE, ADDING, ADDED, FAILED }
@@ -77,6 +81,7 @@ data class ReaderUiState(
     val highlights: List<HighlightEntity> = emptyList(),
     val chromeVisible: Boolean = true,
     val sheet: ReaderSheet? = null,
+    val contentsTab: ContentsTab = ContentsTab.CONTENTS,
     /** Bookmark whose label dialog is open. */
     val editingBookmarkId: String? = null,
     /** Highlight whose color/note dialog is open. */
@@ -95,4 +100,20 @@ data class ReaderUiState(
     val canHighlight: Boolean get() = inLibrary && selection != null
 
     fun highlightsOn(page: Int): List<HighlightEntity> = highlights.filter { it.page == page.toLong() }
+
+    /** Highlights of this book as overlay marks; the rect JSON is decoded here, once per state. */
+    fun highlightMarks(): List<HighlightMark> = highlights.map { row ->
+        HighlightMark(
+            id = row.id,
+            page = row.page.toInt(),
+            colorIndex = row.colorIndex,
+            rects = HighlightRects.decode(row.rectsJson),
+            hasNote = !row.note.isNullOrBlank(),
+        )
+    }
+
+    /** Search hits as overlay marks, with the match the reader is on emphasised. */
+    fun searchMarks(): List<SearchMark> = search.hits.mapIndexed { index, hit ->
+        SearchMark(page = hit.page, rects = hit.rects, active = index == search.current)
+    }
 }

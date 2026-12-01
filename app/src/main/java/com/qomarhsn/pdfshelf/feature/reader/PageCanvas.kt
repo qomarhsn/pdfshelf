@@ -52,6 +52,11 @@ fun PageCanvas(
     night: Boolean,
     trueBlack: Boolean,
     modifier: Modifier = Modifier,
+    highlights: List<HighlightMark> = emptyList(),
+    hits: List<SearchMark> = emptyList(),
+    selection: TextSelection? = null,
+    onLongPress: ((x: Float, y: Float) -> Unit)? = null,
+    onSelectionDrag: ((start: Boolean, x: Float, y: Float) -> Unit)? = null,
 ) {
     val base by produceState<Bitmap?>(initialValue = null, page, baseWidth, baseHeight) {
         value = runCatching { renderer.page(page, baseWidth, baseHeight) }.getOrNull()
@@ -80,7 +85,8 @@ fun PageCanvas(
     Box(
         modifier = modifier
             .exactSize(layoutWidth, layoutHeight)
-            .background(paper),
+            .background(paper)
+            .pageTextGestures(selection = selection, onLongPress = onLongPress, onHandleDrag = onSelectionDrag),
     ) {
         base?.let { bitmap ->
             Image(
@@ -111,6 +117,9 @@ fun PageCanvas(
                     )
                 }
             }
+        }
+        if (highlights.isNotEmpty() || hits.isNotEmpty() || selection != null) {
+            PageMarkLayer(highlights = highlights, hits = hits, selection = selection)
         }
     }
 }

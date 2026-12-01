@@ -155,6 +155,30 @@
     <string name="reader_jump_field">Page</string>
     <string name="reader_jump_range">Between 1 and %1$d</string>
     <string name="action_go">Go</string>
+    <string name="reader_sheet_highlights">Highlights</string>
+    <string name="reader_search_open">Search in this PDF</string>
+    <string name="reader_search_hint">Search in this PDF</string>
+    <string name="reader_search_count">%1$d of %2$d</string>
+    <string name="reader_search_none">No matches</string>
+    <string name="reader_search_match_case">Match case</string>
+    <string name="cd_search_prev">Previous match</string>
+    <string name="cd_search_next">Next match</string>
+    <string name="cd_search_close">Close search</string>
+    <string name="reader_selection_copy">Copy</string>
+    <string name="reader_selection_copied">Copied</string>
+    <string name="reader_selection_note">Add a note</string>
+    <string name="cd_reader_selection_close">Clear the selection</string>
+    <string name="reader_highlights_empty">No highlights yet. Press and hold a word to select it, then pick a colour.</string>
+    <string name="reader_highlights_empty_external">Add this PDF to your library to keep highlights in it.</string>
+    <string name="cd_highlight_edit">Edit highlight</string>
+    <string name="reader_highlight_title">Highlight</string>
+    <string name="reader_highlight_color">Colour</string>
+    <string name="reader_highlight_note">Note</string>
+    <string name="highlight_amber">Amber</string>
+    <string name="highlight_sage">Sage</string>
+    <string name="highlight_sky">Sky</string>
+    <string name="highlight_rose">Rose</string>
+    <string name="highlight_peach">Peach</string>
 
     <!-- Units (reader meta lines reuse these) -->
     <string name="unit_bytes">B</string>
@@ -162,6 +186,10 @@
     <string name="unit_mb">MB</string>
     <string name="unit_gb">GB</string>
 
+    <plurals name="reader_search_found">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
     <plurals name="book_pages">
         <item quantity="one">%1$d page</item>
         <item quantity="other">%1$d pages</item>

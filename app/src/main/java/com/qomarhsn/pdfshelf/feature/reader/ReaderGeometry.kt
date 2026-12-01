@@ -15,11 +15,40 @@ data class ReaderPosition(val page: Int, val offset: Float) {
 /** One item of the continuous list as laid out: index, top in viewport pixels (may be negative), height. */
 data class VisibleItem(val index: Int, val offset: Int, val size: Int)
 
+/** The page viewport's top/bottom clearance in screen pixels (see [ReaderGeometry.pageViewportInsets]). */
+data class ReaderViewportInsets(val top: Int, val bottom: Int)
+
 /**
  * Pure geometry for the continuous reader: which page counts as current, how the first
  * visible item maps to a saved position and back. The composable only feeds layout numbers in.
  */
 object ReaderGeometry {
+
+    /**
+     * How far the page area must stay clear of the chrome, in screen pixels: below the status bar
+     * always, below the top bar or search field while either is shown, above the bottom toolbar
+     * while it is shown and above the bottom gesture/navigation band always (bug fix: the pager
+     * used to fill the whole screen, letting the hidden-inset chrome and system bars cover the
+     * page). The composable feeds measured numbers in; bar heights are AS LAID OUT, i.e. they
+     * already contain the system inset that bar pads itself with — subtracted here so it is never
+     * counted twice, and a bar measured before its layout (0) or mid-animation (smaller than its
+     * inset) can never shrink the clearance below the inset itself.
+     */
+    fun pageViewportInsets(
+        statusBarPx: Int,
+        topBarPx: Int,
+        topBarVisible: Boolean,
+        searchBarPx: Int,
+        searchOpen: Boolean,
+        bottomBandPx: Int,
+        bottomBarPx: Int,
+        bottomBarVisible: Boolean,
+    ): ReaderViewportInsets = ReaderViewportInsets(
+        top = statusBarPx +
+            (if (topBarVisible) (topBarPx - statusBarPx).coerceAtLeast(0) else 0) +
+            (if (searchOpen) (searchBarPx - statusBarPx).coerceAtLeast(0) else 0),
+        bottom = bottomBandPx + (if (bottomBarVisible) (bottomBarPx - bottomBandPx).coerceAtLeast(0) else 0),
+    )
 
     /** The item containing the viewport's vertical centre, or null when nothing is visible. */
     fun pageAtCentre(items: List<VisibleItem>, viewportHeight: Int): Int? {

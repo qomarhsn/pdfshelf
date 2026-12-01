@@ -26,8 +26,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
@@ -68,10 +69,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -91,10 +90,13 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * Reader screen (PRD F5, F8, F9; UX screen 5): a full-bleed page with quiet floating chrome
- * that a tap toggles, a scrubber with the page label, page jump, contents/bookmarks and
- * display settings. Opening states are plain: a paper placeholder while loading, a password
- * dialog, or a specific error with retry.
+ * Reader screen (PRD F5, F8, F9; UX screen 5): a page with quiet floating chrome that a tap
+ * toggles, a scrubber with the page label, page jump, contents/bookmarks and display settings.
+ * Opening states are plain: a paper placeholder while loading, a password dialog, or a specific
+ * error with retry. The system bars stay visible (decision of Dec 2026: UX.md's "full-bleed,
+ * hidden bars" reading is overridden); the page area is padded so it never sits under the status
+ * bar, a shown toolbar, the search field or the bottom gesture band, while the reader background
+ * still draws edge-to-edge around everything.
  */
 @Composable
 fun ReaderScreen(
@@ -135,7 +137,30 @@ fun ReaderScreen(
     KeepScreenOn(state.keepScreenOn)
     val ready = state.phase == ReaderPhase.READY
     val reducedMotion = rememberReducedMotion()
-    ReaderSystemBars(visible = !ready || state.chromeVisible)
+
+    // Measured chrome geometry: the page is never under the status bar (always on), a shown
+    // toolbar, the search field or the bottom gesture band — see ReaderGeometry.pageViewportInsets.
+    val statusBarPx = WindowInsets.statusBars.getTop(density)
+    val bottomBandPx = maxOf(
+        WindowInsets.navigationBars.getBottom(density),
+        WindowInsets.systemGestures.getBottom(density),
+    )
+    val bottomBand = WindowInsets(0, 0, 0, bottomBandPx)
+    var topBarPx by remember { mutableIntStateOf(0) }
+    var bottomBarPx by remember { mutableIntStateOf(0) }
+    val viewport = ReaderGeometry.pageViewportInsets(
+        statusBarPx = statusBarPx,
+        topBarPx = topBarPx,
+        topBarVisible = state.chromeVisible && !state.search.open,
+        searchBarPx = searchHeight,
+        searchOpen = state.search.open,
+        bottomBandPx = bottomBandPx,
+        bottomBarPx = bottomBarPx,
+        bottomBarVisible = state.chromeVisible,
+    )
+    // Gap between the screen bottom edge overlays (selection bar, snackbar) and the toolbar card
+    // itself: the toolbar's measured height minus the band it pads itself with.
+    val bottomBarGap = with(density) { (bottomBarPx - bottomBandPx).coerceAtLeast(0).toDp() }
 
     // Saved debounced while reading, and right away when the screen stops or goes away.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -204,7 +229,10 @@ fun ReaderScreen(
                         onTap = {
                             if (state.selection != null) viewModel.clearSelection() else viewModel.toggleChrome()
                         },
-                        modifier = Modifier.padding(top = with(density) { searchHeight.toDp() }),
+                        modifier = Modifier.padding(
+                            top = with(density) { viewport.top.toDp() },
+                            bottom = with(density) { viewport.bottom.toDp() },
+                        ),
                     )
                 }
                 ReaderPhase.PASSWORD, ReaderPhase.MISSING, ReaderPhase.CORRUPT, ReaderPhase.TOO_LARGE -> Unit
@@ -221,6 +249,10 @@ fun ReaderScreen(
             onJump = viewModel::jumpTo,
             onAddToLibrary = viewModel::addToLibrary,
             onSearch = viewModel::openSearch,
+            onTopBarMeasured = { topBarPx = it },
+            onBottomBarMeasured = { bottomBarPx = it },
+            bottomBarGap = bottomBarGap,
+            bottomBand = bottomBand,
         )
 
         if (state.search.open) {
@@ -251,8 +283,8 @@ fun ReaderScreen(
                 onDismiss = viewModel::clearSelection,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = if (state.chromeVisible) 142.dp else 20.dp),
+                    .windowInsetsPadding(bottomBand)
+                    .padding(bottom = if (state.chromeVisible) bottomBarGap else 20.dp),
             )
         }
 
@@ -446,7 +478,9 @@ internal fun paperColor(night: Boolean, trueBlack: Boolean): Color =
 
 /**
  * Floating chrome: a top bar with back, title, bookmark and (for outside documents) add to
- * library, and a bottom toolbar with the page label, scrubber, contents and display.
+ * library, and a bottom toolbar with the page label, scrubber, contents and display. Both report
+ * their laid-out height up ([onTopBarMeasured]/[onBottomBarMeasured]) so the page area can pad
+ * itself out from under them; [bottomBarGap] is that toolbar height without the band.
  */
 @Composable
 private fun ReaderChrome(
@@ -458,6 +492,10 @@ private fun ReaderChrome(
     onJump: (Int) -> Unit,
     onAddToLibrary: () -> Unit,
     onSearch: () -> Unit,
+    onTopBarMeasured: (Int) -> Unit,
+    onBottomBarMeasured: (Int) -> Unit,
+    bottomBarGap: Dp,
+    bottomBand: WindowInsets,
 ) {
     val ready = state.phase == ReaderPhase.READY
     val showChrome = !ready || state.chromeVisible
@@ -471,6 +509,7 @@ private fun ReaderChrome(
         ) {
             val bookmarked = state.currentBookmarked && state.inLibrary
             TopAppBar(
+                modifier = Modifier.onSizeChanged { onTopBarMeasured(it.height) },
                 title = { Text(text = state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -519,29 +558,41 @@ private fun ReaderChrome(
             exit = if (reducedMotion) fadeOut() else fadeOut() + slideOutVertically { it },
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            ReaderToolbar(state = state, onOpenSheet = onOpenSheet, onJump = onJump)
+            ReaderToolbar(
+                state = state,
+                onOpenSheet = onOpenSheet,
+                onJump = onJump,
+                bottomBand = bottomBand,
+                modifier = Modifier.onSizeChanged { onBottomBarMeasured(it.height) },
+            )
         }
         SnackbarHost(
             hostState = snackbar,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(bottom = if (showChrome && ready) 112.dp else 16.dp),
+                .windowInsetsPadding(bottomBand)
+                .padding(bottom = if (showChrome && ready) bottomBarGap else 16.dp),
         )
     }
 }
 
 @Composable
-private fun ReaderToolbar(state: ReaderUiState, onOpenSheet: (ReaderSheet?) -> Unit, onJump: (Int) -> Unit) {
+private fun ReaderToolbar(
+    state: ReaderUiState,
+    onOpenSheet: (ReaderSheet?) -> Unit,
+    onJump: (Int) -> Unit,
+    bottomBand: WindowInsets,
+    modifier: Modifier = Modifier,
+) {
     var scrubbing by remember { mutableStateOf<Float?>(null) }
     val lastPage = (state.pageCount - 1).coerceAtLeast(1)
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .windowInsetsPadding(WindowInsets.navigationBars)
+            .windowInsetsPadding(bottomBand)
             .padding(bottom = 12.dp),
     ) {
         Column(modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
@@ -597,23 +648,6 @@ private fun KeepScreenOn(enabled: Boolean) {
         val window = view.context.findActivity().window
         if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-    }
-}
-
-/** Immersive reading: system bars hide with the chrome and come back on a swipe or on exit. */
-@Composable
-private fun ReaderSystemBars(visible: Boolean) {
-    val view = LocalView.current
-    DisposableEffect(visible) {
-        val window = view.context.findActivity().window
-        val controller = WindowCompat.getInsetsController(window, view)
-        if (visible) {
-            controller.show(WindowInsetsCompat.Type.systemBars())
-        } else {
-            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-        }
-        onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
     }
 }
 

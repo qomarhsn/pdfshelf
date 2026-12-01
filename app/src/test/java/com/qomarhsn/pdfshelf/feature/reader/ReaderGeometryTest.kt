@@ -182,6 +182,86 @@ class DisplaySizeTest {
     }
 }
 
+class PageViewportInsetsTest {
+
+    /**
+     * The reader's measured chrome math (bug fix: the pager used to fill the whole screen and let
+     * the system bars, toolbars and gesture band cover the page). The page must clear the status
+     * bar always, the toolbars while shown, and the bottom gesture/navigation band always.
+     * Measured bar heights are AS LAID OUT: they already contain the system inset the bar pads
+     * itself with, so the math must not count that inset twice.
+     */
+
+    @Test
+    fun chromeVisibleKeepsThePageBelowBothToolbarsAndTheBand() {
+        // Status 28, toolbar as laid out 90 (28 of it is its own status padding); bottom toolbar
+        // 170 (32 of it the band), band 32.
+        val insets = ReaderGeometry.pageViewportInsets(
+            statusBarPx = 28, topBarPx = 90, topBarVisible = true,
+            searchBarPx = 0, searchOpen = false,
+            bottomBandPx = 32, bottomBarPx = 170, bottomBarVisible = true,
+        )
+        assertEquals(90, insets.top)   // status 28 + bar content 62, counted once
+        assertEquals(170, insets.bottom) // band 32 + toolbar content 138, counted once
+    }
+
+    @Test
+    fun chromeHiddenStillClearsTheStatusBarAndTheGestureBand() {
+        val insets = ReaderGeometry.pageViewportInsets(
+            statusBarPx = 28, topBarPx = 90, topBarVisible = false,
+            searchBarPx = 0, searchOpen = false,
+            bottomBandPx = 32, bottomBarPx = 170, bottomBarVisible = false,
+        )
+        assertEquals(28, insets.top)
+        assertEquals(32, insets.bottom)
+    }
+
+    @Test
+    fun theSearchFieldReplacesTheTopBarWithoutCountingTheStatusBarTwice() {
+        // Search open: the title bar is gone, the search field (measured 140, status included)
+        // takes its place; the bottom toolbar stays.
+        val insets = ReaderGeometry.pageViewportInsets(
+            statusBarPx = 28, topBarPx = 90, topBarVisible = false,
+            searchBarPx = 140, searchOpen = true,
+            bottomBandPx = 32, bottomBarPx = 170, bottomBarVisible = true,
+        )
+        assertEquals(140, insets.top)
+        assertEquals(170, insets.bottom)
+    }
+
+    @Test
+    fun landscapeWithoutAnyInsetsKeepsOnlyTheToolbars() {
+        val insets = ReaderGeometry.pageViewportInsets(
+            statusBarPx = 0, topBarPx = 56, topBarVisible = true,
+            searchBarPx = 0, searchOpen = false,
+            bottomBandPx = 0, bottomBarPx = 112, bottomBarVisible = true,
+        )
+        assertEquals(56, insets.top)
+        assertEquals(112, insets.bottom)
+    }
+
+    @Test
+    fun aBarMeasuredBeforeItsLayoutOrSmallerThanItsInsetNeverShrinksTheClearance() {
+        // First frame: bars not measured yet -> the page clears only the system insets.
+        val unmeasured = ReaderGeometry.pageViewportInsets(
+            statusBarPx = 28, topBarPx = 0, topBarVisible = true,
+            searchBarPx = 0, searchOpen = false,
+            bottomBandPx = 32, bottomBarPx = 0, bottomBarVisible = true,
+        )
+        assertEquals(28, unmeasured.top)
+        assertEquals(32, unmeasured.bottom)
+        // A mid-animation measurement smaller than the inset it sits in must not pull the page
+        // under the bar; the inset alone is the floor.
+        val shrunken = ReaderGeometry.pageViewportInsets(
+            statusBarPx = 28, topBarPx = 10, topBarVisible = true,
+            searchBarPx = 0, searchOpen = false,
+            bottomBandPx = 32, bottomBarPx = 20, bottomBarVisible = true,
+        )
+        assertEquals(28, shrunken.top)
+        assertEquals(32, shrunken.bottom)
+    }
+}
+
 class ZoomMathTest {
 
     @Test

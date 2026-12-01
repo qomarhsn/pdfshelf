@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DriveFileMove
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,6 +44,7 @@ fun SelectionTopBar(
     count: Int,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onEdit: (() -> Unit)? = null,
 ) {
     TopAppBar(
         modifier = modifier,
@@ -53,6 +55,17 @@ fun SelectionTopBar(
                     imageVector = Icons.Outlined.Close,
                     contentDescription = stringResource(R.string.cd_selection_close),
                 )
+            }
+        },
+        actions = {
+            // Exactly one book selected: the book sheet (shelves, tags, rename) stays one tap away.
+            onEdit?.let { edit ->
+                IconButton(onClick = edit) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = stringResource(R.string.cd_edit_book),
+                    )
+                }
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(

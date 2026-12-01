@@ -9,6 +9,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -24,6 +25,7 @@ import androidx.navigation.toRoute
 import com.qomarhsn.pdfshelf.feature.books.BooksScreen
 import com.qomarhsn.pdfshelf.feature.category.CategoryScreen
 import com.qomarhsn.pdfshelf.feature.library.LibraryScreen
+import com.qomarhsn.pdfshelf.feature.reader.ReaderScreen
 import com.qomarhsn.pdfshelf.feature.settings.SettingsScreen
 import kotlinx.serialization.Serializable
 
@@ -39,6 +41,19 @@ data object SettingsRoute
 /** One shelf, pushed on top of the shell (breadcrumbs walk back through ancestors). */
 @Serializable
 data class CategoryRoute(val categoryId: String)
+
+/**
+ * The reader. A library book is addressed by [bookId]; a document opened from outside the
+ * app (ACTION_VIEW) by [uri] and stays outside the library until the reader adds it.
+ */
+@Serializable
+data class ReaderRoute(val bookId: String?, val uri: String?)
+
+/**
+ * A document handed to the app by another app (ACTION_VIEW). [sequence] counts deliveries in
+ * this process so opening the same file twice still navigates; a rotation delivers nothing new.
+ */
+data class ExternalDocument(val uri: String, val sequence: Long)
 
 private data class TopDestination(
     val route: Any,
@@ -63,41 +78,57 @@ private fun NavHostController.switchTab(route: Any) {
 /**
  * Adaptive navigation shell: bottom bar on phones, navigation rail on tablets and
  * landscape (NavigationSuiteScaffold decides from the window size, see .plan/UX.md).
- * Breadcrumb taps pop to the ancestor already on the back stack, else push.
+ * The suite bar disappears on the reader, which is full screen. Breadcrumb taps pop to the
+ * ancestor already on the back stack, else push. An ACTION_VIEW document opens straight into
+ * the reader.
  */
 @Composable
-fun PdfshelfNavShell(modifier: Modifier = Modifier) {
+fun PdfshelfNavShell(
+    modifier: Modifier = Modifier,
+    externalDocument: ExternalDocument? = null,
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+    val onReader = currentDestination?.hasRoute(ReaderRoute::class) == true
+
+    LaunchedEffect(externalDocument) {
+        externalDocument?.let { document ->
+            navController.navigate(ReaderRoute(bookId = null, uri = document.uri))
+        }
+    }
 
     NavigationSuiteScaffold(
         modifier = modifier,
         navigationSuiteItems = {
-            topDestinations.forEach { destination ->
-                item(
-                    selected = currentDestination?.hasRoute(destination.route::class) == true,
-                    onClick = { navController.switchTab(destination.route) },
-                    icon = {
-                        Icon(
-                            imageVector = destination.icon,
-                            contentDescription = null, // the label carries the semantics
-                        )
-                    },
-                    label = { Text(stringResource(destination.labelRes)) },
-                )
+            if (!onReader) {
+                topDestinations.forEach { destination ->
+                    item(
+                        selected = currentDestination?.hasRoute(destination.route::class) == true,
+                        onClick = { navController.switchTab(destination.route) },
+                        icon = {
+                            Icon(
+                                imageVector = destination.icon,
+                                contentDescription = null, // the label carries the semantics
+                            )
+                        },
+                        label = { Text(stringResource(destination.labelRes)) },
+                    )
+                }
             }
         },
     ) {
+        // material3 1.5.0 passes no padding here; screens keep their own bottom clearance.
         NavHost(navController = navController, startDestination = LibraryRoute) {
             composable<LibraryRoute> {
                 LibraryScreen(
                     onOpenCategory = { id -> navController.openCategory(id) },
                     onOpenBooks = { navController.switchTab(BooksRoute) },
+                    onOpenReader = { bookId -> navController.navigate(ReaderRoute(bookId, null)) },
                 )
             }
             composable<BooksRoute> {
-                BooksScreen()
+                BooksScreen(onOpenReader = { bookId -> navController.navigate(ReaderRoute(bookId, null)) })
             }
             composable<SettingsRoute> { SettingsScreen() }
             composable<CategoryRoute> { entry ->
@@ -105,6 +136,15 @@ fun PdfshelfNavShell(modifier: Modifier = Modifier) {
                 CategoryScreen(
                     categoryId = route.categoryId,
                     onOpenCategory = { id -> navController.openCategory(id) },
+                    onBack = { navController.popBackStack() },
+                    onOpenReader = { bookId -> navController.navigate(ReaderRoute(bookId, null)) },
+                )
+            }
+            composable<ReaderRoute> { entry ->
+                val route = entry.toRoute<ReaderRoute>()
+                ReaderScreen(
+                    bookId = route.bookId,
+                    uri = route.uri,
                     onBack = { navController.popBackStack() },
                 )
             }

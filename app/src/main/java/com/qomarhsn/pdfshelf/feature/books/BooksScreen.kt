@@ -75,11 +75,13 @@ private fun LibrarySort.labelRes(): Int = when (this) {
 
 /**
  * Books screen (PRD F3/F4, UX screen 3): search, sort and filter chips, grid/list,
- * selection mode with a contextual bulk bar. Tap opens the book sheet until M4.
+ * selection mode with a contextual bulk bar. Tap opens the reader (M4); long-press
+ * multi-selects, and a single selection offers the book sheet through Edit.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BooksScreen(
+    onOpenReader: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: BooksViewModel = viewModel(factory = BooksViewModel.Factory)
@@ -164,7 +166,13 @@ fun BooksScreen(
                     ),
                 )
             } else {
-                SelectionTopBar(count = state.selection.size, onClose = viewModel::clearSelection)
+                SelectionTopBar(
+                    count = state.selection.size,
+                    onClose = viewModel::clearSelection,
+                    onEdit = state.selection.singleOrNull()?.let { id ->
+                        { viewModel.clearSelection(); viewModel.openSheet(id) }
+                    },
+                )
             }
         },
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
@@ -233,7 +241,7 @@ fun BooksScreen(
                     BookListRow(
                         book = book,
                         onClick = {
-                            if (state.selection.isEmpty()) viewModel.openSheet(book.id) else viewModel.toggleSelected(book.id)
+                            if (state.selection.isEmpty()) onOpenReader(book.id) else viewModel.toggleSelected(book.id)
                         },
                         onLongClick = { viewModel.toggleSelected(book.id) },
                     )
@@ -257,7 +265,7 @@ fun BooksScreen(
                     BookGridCard(
                         book = book,
                         onClick = {
-                            if (state.selection.isEmpty()) viewModel.openSheet(book.id) else viewModel.toggleSelected(book.id)
+                            if (state.selection.isEmpty()) onOpenReader(book.id) else viewModel.toggleSelected(book.id)
                         },
                         onLongClick = { viewModel.toggleSelected(book.id) },
                     )

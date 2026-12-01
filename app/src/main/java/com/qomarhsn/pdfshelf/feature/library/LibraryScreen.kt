@@ -70,13 +70,14 @@ import com.qomarhsn.pdfshelf.core.ui.TextInputDialog
 /**
  * Library home (PRD F1/F2, UX screen 1): continue row, shelves with fanned covers,
  * grid/list toggle, FAB menu with New shelf / Add PDFs. Tapping a book opens the
- * book sheet until the reader arrives in M4.
+ * reader (M4); long-press on a continue card opens the book sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     onOpenCategory: (String) -> Unit,
     onOpenBooks: () -> Unit,
+    onOpenReader: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: LibraryViewModel = viewModel(factory = LibraryViewModel.Factory)
@@ -198,7 +199,7 @@ fun LibraryScreen(
                     .padding(contentPadding),
             )
 
-            else -> LibraryContent(state, viewModel, contentPadding, onOpenCategory)
+            else -> LibraryContent(state, viewModel, contentPadding, onOpenCategory, onOpenReader)
         }
     }
 
@@ -241,6 +242,7 @@ private fun LibraryContent(
     viewModel: LibraryViewModel,
     contentPadding: PaddingValues,
     onOpenCategory: (String) -> Unit,
+    onOpenReader: (String) -> Unit,
 ) {
     if (state.viewMode == LibraryViewMode.LIST) {
         LazyColumn(
@@ -251,7 +253,8 @@ private fun LibraryContent(
             listShelfSections(
                 state = state,
                 onOpenCategory = onOpenCategory,
-                onOpenBook = viewModel::openSheet,
+                onOpenBook = onOpenReader,
+                onOpenBookLongPress = viewModel::openSheet,
             )
         }
     } else {
@@ -265,7 +268,8 @@ private fun LibraryContent(
             gridShelfSections(
                 state = state,
                 onOpenCategory = onOpenCategory,
-                onOpenBook = viewModel::openSheet,
+                onOpenBook = onOpenReader,
+                onOpenBookLongPress = viewModel::openSheet,
             )
         }
     }
@@ -275,6 +279,7 @@ private fun LazyGridScope.gridShelfSections(
     state: LibraryUiState,
     onOpenCategory: (String) -> Unit,
     onOpenBook: (String) -> Unit,
+    onOpenBookLongPress: (String) -> Unit,
 ) {
     if (state.recentlyOpened.isNotEmpty()) {
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -287,7 +292,7 @@ private fun LazyGridScope.gridShelfSections(
         item(span = { GridItemSpan(maxLineSpan) }) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(state.recentlyOpened, key = { it.id }) { book ->
-                    ContinueCard(book = book, onClick = { onOpenBook(book.id) })
+                    ContinueCard(book = book, onClick = { onOpenBook(book.id) }, onLongClick = { onOpenBookLongPress(book.id) })
                 }
             }
         }
@@ -325,6 +330,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.listShelfSections(
     state: LibraryUiState,
     onOpenCategory: (String) -> Unit,
     onOpenBook: (String) -> Unit,
+    onOpenBookLongPress: (String) -> Unit,
 ) {
     if (state.recentlyOpened.isNotEmpty()) {
         item {
@@ -337,7 +343,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.listShelfSections(
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(state.recentlyOpened, key = { it.id }) { book ->
-                    ContinueCard(book = book, onClick = { onOpenBook(book.id) })
+                    ContinueCard(book = book, onClick = { onOpenBook(book.id) }, onLongClick = { onOpenBookLongPress(book.id) })
                 }
             }
         }

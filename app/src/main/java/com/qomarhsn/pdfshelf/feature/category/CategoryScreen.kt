@@ -87,6 +87,7 @@ fun CategoryScreen(
     categoryId: String,
     onOpenCategory: (String) -> Unit,
     onBack: () -> Unit,
+    onOpenReader: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: CategoryViewModel = viewModel(
@@ -205,7 +206,13 @@ fun CategoryScreen(
                     ),
                 )
             } else {
-                SelectionTopBar(count = state.selection.size, onClose = viewModel::clearSelection)
+                SelectionTopBar(
+                    count = state.selection.size,
+                    onClose = viewModel::clearSelection,
+                    onEdit = state.selection.singleOrNull()?.let { id ->
+                        { viewModel.clearSelection(); viewModel.openSheet(id) }
+                    },
+                )
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -271,7 +278,7 @@ fun CategoryScreen(
                     BookListRow(
                         book = book,
                         onClick = {
-                            if (state.selection.isEmpty()) viewModel.openSheet(book.id) else viewModel.toggleSelected(book.id)
+                            if (state.selection.isEmpty()) onOpenReader(book.id) else viewModel.toggleSelected(book.id)
                         },
                         onLongClick = { viewModel.toggleSelected(book.id) },
                     )
@@ -291,7 +298,7 @@ fun CategoryScreen(
                         SubshelfRow(state.children, state.childCounts, state.coversByCategory, onOpenCategory)
                     }
                 }
-                gridBookItems(state, viewModel)
+                gridBookItems(state, viewModel, onOpenReader)
             }
         }
     }
@@ -361,12 +368,16 @@ fun CategoryScreen(
     }
 }
 
-private fun LazyGridScope.gridBookItems(state: CategoryUiState, viewModel: CategoryViewModel) {
+private fun LazyGridScope.gridBookItems(
+    state: CategoryUiState,
+    viewModel: CategoryViewModel,
+    onOpenReader: (String) -> Unit,
+) {
     items(state.books, key = { it.id }) { book ->
         BookGridCard(
             book = book,
             onClick = {
-                if (state.selection.isEmpty()) viewModel.openSheet(book.id) else viewModel.toggleSelected(book.id)
+                if (state.selection.isEmpty()) onOpenReader(book.id) else viewModel.toggleSelected(book.id)
             },
             onLongClick = { viewModel.toggleSelected(book.id) },
         )

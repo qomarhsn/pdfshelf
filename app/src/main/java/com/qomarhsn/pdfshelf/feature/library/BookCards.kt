@@ -42,8 +42,8 @@ fun bookMetaLine(book: BookEntity): String =
     )
 
 /**
- * Grid cover card (Books + Category screens, PRD F3/F4). Tap opens the book sheet for
- * now; the M4 reader takes over the tap. Long-press enters multi-select.
+ * Grid cover card (Books + Category screens, PRD F3/F4). Tap opens the reader (M4);
+ * long-press enters multi-select.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -175,16 +175,18 @@ fun BookListRow(
 }
 
 /** Continue row card (Library home): cover, title, reading progress. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ContinueCard(
     book: BookEntity,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
             .width(84.dp)
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         CoverImage(

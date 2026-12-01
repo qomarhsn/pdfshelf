@@ -63,6 +63,22 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     }
     suspend fun setKeepScreenOn(value: Boolean) = set(Keys.keepScreenOn, value)
 
+    /**
+     * Writes a whole settings snapshot (backup restore, PRD F10). Book filters stay as they are:
+     * they are UI state of this device and are not part of a backup.
+     */
+    suspend fun save(value: UserSettings) {
+        dataStore.edit { prefs ->
+            prefs[EnumKey.THEME_MODE] = value.themeMode.name
+            prefs[EnumKey.LIBRARY_VIEW_MODE] = value.libraryViewMode.name
+            prefs[EnumKey.DEFAULT_READING_MODE] = value.defaultReadingMode.name
+            prefs[EnumKey.LIBRARY_SORT] = value.librarySort.name
+            prefs[Keys.amoled] = value.amoled
+            prefs[Keys.dynamicColor] = value.dynamicColor
+            prefs[Keys.keepScreenOn] = value.keepScreenOn
+        }
+    }
+
     private suspend fun setEnum(key: Preferences.Key<String>, value: Enum<*>) {
         dataStore.edit { it[key] = value.name }
     }

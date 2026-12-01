@@ -121,4 +121,22 @@ class SettingsRepositoryTest {
             repository.settings.first().booksFilters,
         )
     }
+
+    @Test
+    fun `save writes every field it backs up`() = runTest {
+        val repository = newRepository()
+        val value = UserSettings(
+            themeMode = ThemeMode.DARK,
+            amoled = true,
+            dynamicColor = false,
+            libraryViewMode = LibraryViewMode.LIST,
+            defaultReadingMode = ReadingMode.PAGED,
+            librarySort = LibrarySort.TITLE_DESC,
+            keepScreenOn = true,
+        )
+
+        repository.save(value)
+
+        assertEquals(value, repository.settings.first())
+    }
 }

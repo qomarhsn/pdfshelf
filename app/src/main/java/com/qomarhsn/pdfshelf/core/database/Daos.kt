@@ -19,11 +19,19 @@ interface BookDao {
     @Insert
     suspend fun insert(book: BookEntity)
 
+    /** Backup restore inserts the whole library in one transaction (PRD F10). */
+    @Insert
+    suspend fun insertAll(books: List<BookEntity>)
+
     @Update
     suspend fun update(book: BookEntity)
 
     @Query("DELETE FROM books WHERE id = :id")
     suspend fun delete(id: String)
+
+    /** Replace-mode restore starts from an empty library (rows only, files are never touched). */
+    @Query("DELETE FROM books")
+    suspend fun deleteAll()
 
     @Query("SELECT * FROM books WHERE id = :id")
     suspend fun byId(id: String): BookEntity?
@@ -80,11 +88,18 @@ interface CategoryDao {
     @Insert
     suspend fun insert(category: CategoryEntity)
 
+    /** Parents first, so the self-referencing foreign key holds during a restore. */
+    @Insert
+    suspend fun insertAll(categories: List<CategoryEntity>)
+
     @Update
     suspend fun update(category: CategoryEntity)
 
     @Query("DELETE FROM categories WHERE id = :id")
     suspend fun delete(id: String)
+
+    @Query("DELETE FROM categories")
+    suspend fun deleteAll()
 
     @Query("SELECT * FROM categories WHERE id = :id")
     suspend fun byId(id: String): CategoryEntity?
@@ -138,8 +153,14 @@ interface CategoryDao {
     @Query("UPDATE categories SET sortOrder = :sortOrder WHERE id = :id")
     suspend fun setSortOrder(id: String, sortOrder: Int)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun addToCategory(join: BookCategoryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addAllToCategories(joins: List<BookCategoryEntity>)
+
+    @Query("DELETE FROM book_category")
+    suspend fun deleteAllMemberships()
 
     @Query("DELETE FROM book_category WHERE bookId = :bookId AND categoryId = :categoryId")
     suspend fun removeFromCategory(bookId: String, categoryId: String)
@@ -173,8 +194,14 @@ interface TagDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(tag: TagEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(tags: List<TagEntity>)
+
     @Query("DELETE FROM tags WHERE id = :id")
     suspend fun delete(id: String)
+
+    @Query("DELETE FROM tags")
+    suspend fun deleteAll()
 
     @Query("SELECT * FROM tags WHERE name = :name COLLATE NOCASE LIMIT 1")
     suspend fun byName(name: String): TagEntity?
@@ -192,6 +219,12 @@ interface TagDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addToBook(join: BookTagEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addAllToBooks(joins: List<BookTagEntity>)
+
+    @Query("DELETE FROM book_tag")
+    suspend fun deleteAllBookTags()
+
     @Query("DELETE FROM book_tag WHERE bookId = :bookId AND tagId = :tagId")
     suspend fun removeFromBook(bookId: String, tagId: String)
 
@@ -208,6 +241,15 @@ interface BookmarkDao {
 
     @Insert
     suspend fun insert(bookmark: BookmarkEntity)
+
+    @Insert
+    suspend fun insertAll(bookmarks: List<BookmarkEntity>)
+
+    @Query("SELECT * FROM bookmarks")
+    suspend fun all(): List<BookmarkEntity>
+
+    @Query("DELETE FROM bookmarks")
+    suspend fun deleteAll()
 
     @Query("DELETE FROM bookmarks WHERE id = :id")
     suspend fun delete(id: String)
@@ -228,6 +270,15 @@ interface HighlightDao {
 
     @Insert
     suspend fun insert(highlight: HighlightEntity)
+
+    @Insert
+    suspend fun insertAll(highlights: List<HighlightEntity>)
+
+    @Query("SELECT * FROM highlights")
+    suspend fun all(): List<HighlightEntity>
+
+    @Query("DELETE FROM highlights")
+    suspend fun deleteAll()
 
     @Update
     suspend fun update(highlight: HighlightEntity)

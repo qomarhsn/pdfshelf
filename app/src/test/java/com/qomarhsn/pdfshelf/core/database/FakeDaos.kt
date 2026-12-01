@@ -69,6 +69,18 @@ class FakeBookDao(private val db: FakeDb) : BookDao {
         db.books[book.id] = book
     }
 
+    override suspend fun insertAll(books: List<BookEntity>) {
+        books.forEach { db.books[it.id] = it }
+    }
+
+    override suspend fun deleteAll() {
+        db.books.clear()
+        db.bookCategories.clear()
+        db.bookTags.clear()
+        db.bookmarks.value = emptyList()
+        db.highlights.value = emptyList()
+    }
+
     override suspend fun update(book: BookEntity) {
         require(db.books.containsKey(book.id)) { "unknown book ${book.id}" }
         db.books[book.id] = book
@@ -139,6 +151,15 @@ class FakeCategoryDao(private val db: FakeDb) : CategoryDao {
         db.categories[category.id] = category
     }
 
+    override suspend fun insertAll(categories: List<CategoryEntity>) {
+        categories.forEach { db.categories[it.id] = it }
+    }
+
+    override suspend fun deleteAll() {
+        db.categories.clear()
+        db.bookCategories.clear()
+    }
+
     override suspend fun update(category: CategoryEntity) {
         require(db.categories.containsKey(category.id)) { "unknown category ${category.id}" }
         db.categories[category.id] = category
@@ -186,6 +207,14 @@ class FakeCategoryDao(private val db: FakeDb) : CategoryDao {
 
     override suspend fun addToCategory(join: BookCategoryEntity) {
         db.bookCategories += join
+    }
+
+    override suspend fun addAllToCategories(joins: List<BookCategoryEntity>) {
+        db.bookCategories += joins
+    }
+
+    override suspend fun deleteAllMemberships() {
+        db.bookCategories.clear()
     }
 
     override suspend fun removeFromCategory(bookId: String, categoryId: String) {
@@ -242,6 +271,15 @@ class FakeTagDao(private val db: FakeDb) : TagDao {
         return 1L
     }
 
+    override suspend fun insertAll(tags: List<TagEntity>) {
+        tags.forEach { insert(it) }
+    }
+
+    override suspend fun deleteAll() {
+        db.tags.clear()
+        db.bookTags.clear()
+    }
+
     override suspend fun delete(id: String) {
         db.tags.remove(id)
         db.bookTags.removeAll { it.tagId == id }
@@ -262,6 +300,14 @@ class FakeTagDao(private val db: FakeDb) : TagDao {
         db.bookTags += join
     }
 
+    override suspend fun addAllToBooks(joins: List<BookTagEntity>) {
+        db.bookTags += joins
+    }
+
+    override suspend fun deleteAllBookTags() {
+        db.bookTags.clear()
+    }
+
     override suspend fun removeFromBook(bookId: String, tagId: String) {
         db.bookTags.remove(BookTagEntity(bookId, tagId))
     }
@@ -278,6 +324,16 @@ class FakeTagDao(private val db: FakeDb) : TagDao {
 class FakeBookmarkDao(private val db: FakeDb) : BookmarkDao {
     override suspend fun insert(bookmark: BookmarkEntity) {
         db.bookmarks.value = db.bookmarks.value.filterNot { it.id == bookmark.id } + bookmark
+    }
+
+    override suspend fun insertAll(bookmarks: List<BookmarkEntity>) {
+        db.bookmarks.value = db.bookmarks.value.filterNot { row -> bookmarks.any { it.id == row.id } } + bookmarks
+    }
+
+    override suspend fun all(): List<BookmarkEntity> = db.bookmarks.value
+
+    override suspend fun deleteAll() {
+        db.bookmarks.value = emptyList()
     }
 
     override suspend fun delete(id: String) {
@@ -299,6 +355,16 @@ class FakeBookmarkDao(private val db: FakeDb) : BookmarkDao {
 class FakeHighlightDao(private val db: FakeDb) : HighlightDao {
     override suspend fun insert(highlight: HighlightEntity) {
         db.highlights.value = db.highlights.value.filterNot { it.id == highlight.id } + highlight
+    }
+
+    override suspend fun insertAll(highlights: List<HighlightEntity>) {
+        db.highlights.value = db.highlights.value.filterNot { row -> highlights.any { it.id == row.id } } + highlights
+    }
+
+    override suspend fun all(): List<HighlightEntity> = db.highlights.value
+
+    override suspend fun deleteAll() {
+        db.highlights.value = emptyList()
     }
 
     override suspend fun update(highlight: HighlightEntity) {

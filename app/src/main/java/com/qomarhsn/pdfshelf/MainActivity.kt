@@ -33,7 +33,14 @@ class MainActivity : ComponentActivity(), DocumentPickTracker {
         enableEdgeToEdge()
         // On a recreation (rotation, process death restore) the navigation state itself brings
         // the reader back; delivering the intent again would push a second reader on top.
-        if (savedInstanceState == null) deliver(intent)
+        if (savedInstanceState == null && deliver(intent) == Delivery.DROPPED_PENDING_PICK) {
+            // This instance was started by a misdelivered pick tap (see [deliver]): there is
+            // nothing to show here, and the pending pick is still authoritative in the instance
+            // that launched it. Finish instead of parking a Library screen on top of the picker,
+            // which hid the reader that reopens with the relink result.
+            finish()
+            return
+        }
         setContent {
             val viewModel: MainViewModel = viewModel(factory = MainViewModel.Factory)
             val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -53,21 +60,25 @@ class MainActivity : ComponentActivity(), DocumentPickTracker {
         deliver(intent)
     }
 
+    /** What [deliver] did with an intent. */
+    private enum class Delivery { IGNORED, OPENED, DROPPED_PENDING_PICK }
+
     /** Recognises a borrowed PDF and hands it to the shell once. */
-    private fun deliver(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_VIEW) return
-        val uri = intent.data ?: return
-        val scheme = uri.scheme?.lowercase() ?: return
-        if (scheme != "content" && scheme != "file") return
+    private fun deliver(intent: Intent?): Delivery {
+        if (intent?.action != Intent.ACTION_VIEW) return Delivery.IGNORED
+        val uri = intent.data ?: return Delivery.IGNORED
+        val scheme = uri.scheme?.lowercase() ?: return Delivery.IGNORED
+        if (scheme != "content" && scheme != "file") return Delivery.IGNORED
         if (pendingPicks > 0) {
             // Waydroid's DocumentsUI delivers a tap on a file inside an open pick dialog
             // as ACTION_VIEW instead of a selection (PRD F11 relink). Dropping it keeps
             // the pending pick authoritative instead of pushing a standalone preview of
             // the tapped file; real "open with" deliveries have no pick pending.
-            return
+            return Delivery.DROPPED_PENDING_PICK
         }
         persistReadGrant(intent, uri)
         externalDocument = ExternalDocument(uri.toString(), ++deliveries)
+        return Delivery.OPENED
     }
 
     /**

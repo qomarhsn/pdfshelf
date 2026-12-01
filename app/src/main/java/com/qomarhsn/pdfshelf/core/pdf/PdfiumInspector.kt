@@ -17,8 +17,14 @@ import java.io.IOException
  * All native calls are serialized on one single-thread dispatcher (see .plan/ARCHITECTURE.md, PdfEngine).
  */
 class PdfiumInspector(
-    private val resolver: ContentResolver,
+    resolver: ContentResolver,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * Opens [uri] for reading; any non-fatal failure is collapsed to null by the caller.
+     * Injectable so device tests can stand in for a misbehaving DocumentsProvider (see
+     * [PdfiumEngine] for why — every ContentResolver.open* is final on API 37).
+     */
+    private val openDescriptor: (Uri) -> ParcelFileDescriptor? = { resolver.openFileDescriptor(it, "r") },
 ) : PdfInspector {
 
     // One thread for every pdfium call, shared by import and (later) the reader engine.
@@ -79,6 +85,6 @@ class PdfiumInspector(
      * collapses to "unreadable" via [safProbe]; cancellation and fatal VM errors still propagate.
      */
     private fun open(uri: String): ParcelFileDescriptor? = safProbe(fallback = null) {
-        resolver.openFileDescriptor(Uri.parse(uri), "r")
+        openDescriptor(Uri.parse(uri))
     }
 }

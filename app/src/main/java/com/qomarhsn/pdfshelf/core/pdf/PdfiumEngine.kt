@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import io.legere.pdfiumandroid.api.Bookmark
 import io.legere.pdfiumandroid.api.FindFlags
 import io.legere.pdfiumandroid.api.PdfPasswordException
@@ -30,8 +31,15 @@ import kotlin.math.roundToInt
  * successful open on and closes it with itself (M0 spike finding).
  */
 class PdfiumEngine(
-    private val resolver: ContentResolver,
+    resolver: ContentResolver,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * Opens [uri] for reading; any non-fatal failure is collapsed to Missing by the caller.
+     * Injectable so device tests can stand in for a misbehaving DocumentsProvider — API 37
+     * made every ContentResolver.open* final, and providers refuse access without a grant,
+     * so a vanished tree-scoped document is not otherwise reachable in a test.
+     */
+    private val openDescriptor: (Uri) -> ParcelFileDescriptor? = { resolver.openFileDescriptor(it, "r") },
 ) : PdfEngine {
 
     private val dispatcher: CoroutineDispatcher = ioDispatcher.limitedParallelism(1)
@@ -44,7 +52,7 @@ class PdfiumEngine(
         // instead of crashing (M6 device crash, round 2). Cancellation and fatal VM errors
         // still propagate through safProbe.
         val pfd = safProbe(fallback = null) {
-            resolver.openFileDescriptor(Uri.parse(uri), "r")
+            openDescriptor(Uri.parse(uri))
         } ?: return@withContext OpenOutcome.Missing
 
         val document = try {

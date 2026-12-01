@@ -4,11 +4,14 @@ import android.content.Context
 import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import java.io.File
@@ -72,6 +75,52 @@ class PdfiumEngineTest {
             OpenOutcome.Missing,
             engine.open(uriOf(File(context.cacheDir, "definitely-not-there.pdf"))),
         )
+    }
+
+    // ---- M6 round 2: a vanished document opens as Missing, never a crash ----------------
+
+    /**
+     * The exact failure Waydroid produced (M6, round 2): a folder-scanned book whose file was
+     * deleted makes the provider's tree-containment check throw IllegalArgumentException over
+     * binder — "Failed to determine if ... is child of ..." — not FileNotFound. Opening the
+     * book must surface the reader's MISSING state, never crash. The open seam stands in for
+     * the provider (API 37 made every ContentResolver.open* final and providers refuse access
+     * without a grant, so a vanished tree document is not otherwise reachable in a test);
+     * the real end-to-end repro is verified by hand on Waydroid (folder scan + rm + tap).
+     */
+    @Test
+    fun aVanishedTreeDocumentOpensAsMissingNotACrash() = runBlocking {
+        val vanishedDocument = IllegalArgumentException(
+            "Failed to determine if primary:Download/pdfshelf-vanish/x.pdf is child of " +
+                "primary:Download/pdfshelf-vanish: java.io.FileNotFoundException: Missing file",
+        )
+        val engine = PdfiumEngine(context.contentResolver, openDescriptor = { throw vanishedDocument })
+
+        assertEquals(OpenOutcome.Missing, engine.open("content://any/tree/document/gone.pdf"))
+    }
+
+    /** Providers can also fail with bare runtime exceptions (DeadObjectException, ...). */
+    @Test
+    fun aProviderDeathWhileOpeningIsMissingNotACrash() = runBlocking {
+        val dead = PdfiumEngine(
+            context.contentResolver,
+            openDescriptor = { throw IllegalStateException("provider died") },
+        )
+
+        assertEquals(OpenOutcome.Missing, dead.open("content://any/document/x.pdf"))
+    }
+
+    @Test
+    fun cancellationWhileOpeningIsNeverSwallowed() = runBlocking {
+        val cancelled = CancellationException("cancelled while opening")
+        val engine = PdfiumEngine(context.contentResolver, openDescriptor = { throw cancelled })
+
+        try {
+            engine.open("content://any/document/x.pdf")
+            fail("CancellationException was swallowed by open")
+        } catch (expected: CancellationException) {
+            assertSame(cancelled, expected)
+        }
     }
 
     @Test

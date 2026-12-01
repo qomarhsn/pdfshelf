@@ -69,6 +69,35 @@ class PdfiumInspectorTest {
         )
     }
 
+    /**
+     * M6 round 2: the import/cover open path must collapse a provider failure the same way the
+     * reader does. The open seam stands in for the provider throwing the exact device failure
+     * (a vanished tree-scoped document throws IllegalArgumentException over binder, not
+     * FileNotFound); before the safProbe wrap this crashed the import pipeline.
+     */
+    @Test
+    fun inspectAndCoverCollapseAnyProviderFailureToUnreadable() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vanishedDocument = IllegalArgumentException(
+            "Failed to determine if primary:Download/pdfshelf-vanish/x.pdf is child of " +
+                "primary:Download/pdfshelf-vanish: java.io.FileNotFoundException: Missing file",
+        )
+        val failing = PdfiumInspector(
+            context.contentResolver,
+            openDescriptor = { throw vanishedDocument },
+        )
+
+        assertEquals(PdfInspection.Unreadable, failing.inspect("content://any/tree/document/gone.pdf"))
+        assertNull(failing.renderCover("content://any/tree/document/gone.pdf", targetWidthPx = 200))
+
+        val deadProvider = PdfiumInspector(
+            context.contentResolver,
+            openDescriptor = { throw IllegalStateException("provider died") },
+        )
+        assertEquals(PdfInspection.Unreadable, deadProvider.inspect("content://any/document/x.pdf"))
+        assertNull(deadProvider.renderCover("content://any/document/x.pdf", targetWidthPx = 200))
+    }
+
     @Test
     fun renderCoverProducesAScaledBitmapWithInk() = runBlocking {
         val file = writeTemp("tiny-cover.pdf", TinyPdf.bytes(text = "Cover ink test"))

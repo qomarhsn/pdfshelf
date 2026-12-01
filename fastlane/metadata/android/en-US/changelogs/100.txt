@@ -1,0 +1,7 @@
+First release.
+• PDF library with nested shelves, tags, favourites and duplicate detection
+• Folder import, missing-file detection and relink
+• Reader: continuous and paged modes, zoom, night mode, saved positions
+• In-PDF search, highlights with notes, bookmarks, table of contents
+• JSON backup and restore (merge or replace)
+• Offline only: no internet permission, no tracking

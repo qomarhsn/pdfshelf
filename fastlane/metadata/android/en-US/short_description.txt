@@ -1,0 +1,1 @@
+Offline PDF library and reader with search, highlights and backups.

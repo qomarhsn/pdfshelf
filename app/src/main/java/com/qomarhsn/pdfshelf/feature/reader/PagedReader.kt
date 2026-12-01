@@ -3,7 +3,6 @@ package com.qomarhsn.pdfshelf.feature.reader
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -15,10 +14,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import com.qomarhsn.pdfshelf.core.pdf.PixelRegion
 import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
 import com.qomarhsn.pdfshelf.core.pdf.TileMath
@@ -183,8 +184,8 @@ private fun PagedPage(
         PageCanvas(
             renderer = renderer,
             page = page,
-            layoutWidth = display.width,
-            layoutHeight = display.height,
+            layoutWidth = baseWidth,
+            layoutHeight = baseHeight,
             baseWidth = baseWidth,
             baseHeight = baseHeight,
             viewportZoomed = viewportZoomed,
@@ -192,7 +193,15 @@ private fun PagedPage(
             showTiles = TileMath.usesTiles(zoom),
             night = night,
             trueBlack = trueBlack,
-            modifier = Modifier.offset { IntOffset(left, top) },
+            modifier = Modifier
+                .align(Alignment.Center)
+                .graphicsLayer {
+                    scaleX = zoom
+                    scaleY = zoom
+                    translationX = pan.x
+                    translationY = pan.y
+                    transformOrigin = TransformOrigin.Center
+                },
         )
     }
 }

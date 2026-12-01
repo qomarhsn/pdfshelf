@@ -207,7 +207,7 @@ fun ReaderScreen(
                         modifier = Modifier.padding(top = with(density) { searchHeight.toDp() }),
                     )
                 }
-                ReaderPhase.PASSWORD, ReaderPhase.MISSING, ReaderPhase.CORRUPT -> Unit
+                ReaderPhase.PASSWORD, ReaderPhase.MISSING, ReaderPhase.CORRUPT, ReaderPhase.TOO_LARGE -> Unit
             }
         }
 
@@ -271,9 +271,11 @@ fun ReaderScreen(
                     onSecondary = { pickRelink() },
                 )
             }
-            ReaderPhase.CORRUPT -> Box(Modifier.fillMaxSize().padding(top = 96.dp)) {
+            ReaderPhase.CORRUPT, ReaderPhase.TOO_LARGE -> Box(Modifier.fillMaxSize().padding(top = 96.dp)) {
                 ErrorState(
-                    message = stringResource(R.string.reader_corrupt),
+                    message = stringResource(
+                        if (state.phase == ReaderPhase.CORRUPT) R.string.reader_corrupt else R.string.reader_too_large,
+                    ),
                     actionLabel = stringResource(R.string.action_retry),
                     onAction = viewModel::retryOpen,
                 )

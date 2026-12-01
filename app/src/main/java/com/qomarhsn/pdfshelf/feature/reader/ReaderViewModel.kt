@@ -169,6 +169,7 @@ class ReaderViewModel(
             }
             OpenOutcome.Missing -> _state.update { it.copy(phase = ReaderPhase.MISSING) }
             OpenOutcome.Corrupt -> _state.update { it.copy(phase = ReaderPhase.CORRUPT) }
+            OpenOutcome.TooLarge -> _state.update { it.copy(phase = ReaderPhase.TOO_LARGE) }
         }
     }
 

@@ -4,13 +4,11 @@ import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import io.legere.pdfiumandroid.api.PdfPasswordException
 import io.legere.pdfiumandroid.suspend.PdfiumCoreKt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.qomarhsn.pdfshelf.core.common.safProbe
-import java.io.IOException
 
 /**
  * PdfiumAndroidKt implementation of [PdfInspector], per the M0 verdict (.plan/STATE.md).
@@ -33,50 +31,63 @@ class PdfiumInspector(
 
     override suspend fun inspect(uri: String): PdfInspection = withContext(dispatcher) {
         val pfd = open(uri) ?: return@withContext PdfInspection.Unreadable
-        val doc = try {
-            core.newDocument(pfd, null)
-        } catch (_: PdfPasswordException) {
-            pfd.close()
-            return@withContext PdfInspection.PasswordProtected
-        } catch (_: IOException) {
-            pfd.close()
-            return@withContext PdfInspection.Unreadable
-        }
-        doc.use { document ->
-            // The document owns and closes the pfd from here on (M0 spike finding).
-            PdfInspection.Ok(
-                pageCount = document.getPageCount(),
-                metaTitle = document.getDocumentMeta().title?.takeIf { it.isNotBlank() },
-            )
+        when (val load = core.loadDocument(pfd, null)) {
+            is DocumentLoad.Loaded -> load.document.use { document ->
+                val pageCount = document.getPageCount()
+                // A page-less document parses but is nothing the library can open (M8).
+                if (pageCount <= 0) return@withContext PdfInspection.Unreadable
+                PdfInspection.Ok(
+                    pageCount = pageCount,
+                    metaTitle = document.getDocumentMeta().title?.takeIf { it.isNotBlank() },
+                )
+            }
+
+            DocumentLoad.Password -> PdfInspection.PasswordProtected
+            DocumentLoad.TooLarge, DocumentLoad.Unreadable -> PdfInspection.Unreadable
         }
     }
 
     override suspend fun renderCover(uri: String, targetWidthPx: Int): Bitmap? = withContext(dispatcher) {
         val pfd = open(uri) ?: return@withContext null
-        val doc = try {
-            core.newDocument(pfd, null)
-        } catch (_: PdfPasswordException) {
-            pfd.close()
-            return@withContext null
-        } catch (_: IOException) {
-            pfd.close()
-            return@withContext null
-        }
-        doc.use { document ->
-            val page = document.openPage(0) ?: return@withContext null
-            page.use { p ->
-                // Width in points at 72 dpi drives the scale; then ask pdfium for the pixel size.
-                val widthPt = p.getPageWidthPoint()
-                if (widthPt <= 0) return@withContext null
-                val dpi = (72f * targetWidthPx / widthPt).coerceAtLeast(1f)
-                val width = p.getPageWidth(dpi.toInt())
-                val height = p.getPageHeight(dpi.toInt())
-                if (width <= 0 || height <= 0) return@withContext null
-                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-                    p.renderPageBitmap(it, 0, 0, width, height)
+        when (val load = core.loadDocument(pfd, null)) {
+            is DocumentLoad.Loaded -> load.document.use { document ->
+                val page = document.openPage(0) ?: return@withContext null
+                page.use { p ->
+                    // Width in points at 72 dpi drives the scale; then ask pdfium for the pixel size.
+                    val widthPt = p.getPageWidthPoint()
+                    val heightPt = p.getPageHeightPoint()
+                    if (widthPt <= 0 || heightPt <= 0) return@withContext null
+                    // Fit inside targetWidth x COVER_MAX_EDGE_PX. A long-screenshot page
+                    // (1080 x 40000 pt) used to render 17,000 px tall (34 MB, or an
+                    // OutOfMemoryError on a 1 x 14400 pt page) only to be scaled down to 512 px
+                    // when saved; the cover is a thumbnail, so render it at thumbnail size.
+                    val dpi = minOf(
+                        72f * targetWidthPx / widthPt,
+                        72f * COVER_MAX_EDGE_PX / heightPt,
+                    ).coerceAtLeast(1f)
+                    val width = p.getPageWidth(dpi.toInt())
+                    val height = p.getPageHeight(dpi.toInt())
+                    if (width <= 0 || height <= 0) return@withContext null
+                    try {
+                        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                            p.renderPageBitmap(it, 0, 0, width, height)
+                        }
+                    } catch (_: OutOfMemoryError) {
+                        null
+                    } catch (_: RuntimeException) {
+                        null
+                    }
                 }
             }
+
+            // Encrypted, corrupt or too large: no cover, the tile shows the placeholder glyph.
+            DocumentLoad.Password, DocumentLoad.TooLarge, DocumentLoad.Unreadable -> null
         }
+    }
+
+    /** Longest edge a cover is ever rendered at; FileCoverStore stores at most 512 px. */
+    companion object {
+        const val COVER_MAX_EDGE_PX = 1024
     }
 
     /**

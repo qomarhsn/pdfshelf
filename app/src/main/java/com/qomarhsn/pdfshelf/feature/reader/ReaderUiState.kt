@@ -12,7 +12,7 @@ import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
 import com.qomarhsn.pdfshelf.core.pdf.SearchHit
 
 /** Lifecycle of an open attempt; the screen shows exactly one of these. */
-enum class ReaderPhase { LOADING, PASSWORD, MISSING, CORRUPT, READY }
+enum class ReaderPhase { LOADING, PASSWORD, MISSING, CORRUPT, TOO_LARGE, READY }
 
 /** How pages are sized (PRD F5): fill the width, or fit the whole page on screen. */
 enum class PageFit { WIDTH, PAGE }

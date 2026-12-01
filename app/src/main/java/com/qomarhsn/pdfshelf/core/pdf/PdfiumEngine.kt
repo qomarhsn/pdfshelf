@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import io.legere.pdfiumandroid.api.Bookmark
 import io.legere.pdfiumandroid.api.FindFlags
-import io.legere.pdfiumandroid.api.PdfPasswordException
 import io.legere.pdfiumandroid.suspend.FindResultKt
 import io.legere.pdfiumandroid.suspend.PdfDocumentKt
 import io.legere.pdfiumandroid.suspend.PdfPageKt
@@ -55,21 +54,27 @@ class PdfiumEngine(
             openDescriptor(Uri.parse(uri))
         } ?: return@withContext OpenOutcome.Missing
 
-        val document = try {
-            core.newDocument(pfd, password)
-        } catch (_: PdfPasswordException) {
-            pfd.close()
-            return@withContext OpenOutcome.PasswordRequired
-        } catch (_: IOException) {
-            pfd.close()
-            return@withContext OpenOutcome.Corrupt
+        // Password, corrupt and heap exhaustion come back as states, never exceptions (M8).
+        when (val load = core.loadDocument(pfd, password)) {
+            is DocumentLoad.Loaded -> {
+                val document = load.document
+                val pageCount = try {
+                    document.getPageCount()
+                } catch (_: RuntimeException) {
+                    document.close()
+                    return@withContext OpenOutcome.Corrupt
+                }
+                if (pageCount <= 0) {
+                    document.close()
+                    return@withContext OpenOutcome.Corrupt
+                }
+                OpenOutcome.Opened(PdfiumSession(document, pageCount, dispatcher))
+            }
+
+            DocumentLoad.Password -> OpenOutcome.PasswordRequired
+            DocumentLoad.TooLarge -> OpenOutcome.TooLarge
+            DocumentLoad.Unreadable -> OpenOutcome.Corrupt
         }
-        val pageCount = document.getPageCount()
-        if (pageCount <= 0) {
-            document.close()
-            return@withContext OpenOutcome.Corrupt
-        }
-        OpenOutcome.Opened(PdfiumSession(document, pageCount, dispatcher))
     }
 
     private class PdfiumSession(

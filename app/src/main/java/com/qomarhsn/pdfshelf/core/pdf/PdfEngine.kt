@@ -28,6 +28,9 @@ sealed interface OpenOutcome {
 
     /** The file is not a parseable PDF. */
     data object Corrupt : OpenOutcome
+
+    /** Parseable, but opening it exhausted the heap (a decompression bomb, or a very low-memory moment). */
+    data object TooLarge : OpenOutcome
 }
 
 /**

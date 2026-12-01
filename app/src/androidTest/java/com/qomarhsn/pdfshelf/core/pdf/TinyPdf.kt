@@ -5,15 +5,23 @@ import java.io.ByteArrayOutputStream
 /**
  * Deterministic PDF built byte by byte with a correct xref table, so engine tests do not
  * depend on fixture files pushed to the device. Pages are 200x100 pt (MediaBox) with one
- * line of Helvetica text; each page may carry a /Rotate value, and the document may carry
- * a nested outline.
+ * line of Helvetica text; each page may carry a /Rotate value and its own MediaBox, and the
+ * document may carry a nested outline or no pages at all.
  */
 object TinyPdf {
 
     /** One outline entry: title, zero-based page index, optional children. */
     data class Item(val title: String, val page: Int, val children: List<Item> = emptyList())
 
-    data class Page(val text: String = "Hello Pdfshelf", val rotate: Int = 0)
+    /**
+     * [mediaBox] overrides the default 200x100 pt page (M8 edge cases: huge, long and degenerate
+     * pages); the text line is drawn at 20,50 regardless, like a real-world odd-size export.
+     */
+    data class Page(
+        val text: String = "Hello Pdfshelf",
+        val rotate: Int = 0,
+        val mediaBox: Pair<Int, Int>? = null,
+    )
 
     /** Single page, no outline: the shape the inspector tests use. */
     fun bytes(title: String = "Pdfshelf Tiny", text: String = "Hello Pdfshelf"): ByteArray =
@@ -39,8 +47,9 @@ object TinyPdf {
             val pageRef = 3 + index * 2
             val contentRef = pageRef + 1
             val rotate = if (page.rotate != 0) " /Rotate ${page.rotate}" else ""
+            val (boxWidth, boxHeight) = page.mediaBox ?: (200 to 100)
             add(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100]$rotate /Contents $contentRef 0 R " +
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $boxWidth $boxHeight]$rotate /Contents $contentRef 0 R " +
                     "/Resources << /Font << /F1 $fontRef 0 R >> >> >>",
             )
             val content = "BT /F1 12 Tf 20 50 Td (${page.text}) Tj ET\n".toByteArray(Charsets.US_ASCII)

@@ -155,6 +155,7 @@
     <string name="reader_opening">Opening</string>
     <string name="reader_missing">This file can\'t be found. It may have been moved or deleted.</string>
     <string name="reader_corrupt">This file is not a readable PDF.</string>
+    <string name="reader_too_large">This file is too large to open right now. Close other apps and try again.</string>
     <string name="reader_action_add_to_library">Add to library</string>
     <string name="reader_added_to_library">Added to your library</string>
     <string name="reader_add_failed">This file couldn\'t be added to your library.</string>

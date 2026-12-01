@@ -86,6 +86,12 @@ fun SettingsScreen(modifier: Modifier = Modifier, onOpenLicenses: () -> Unit = {
         ActivityResultContracts.StartActivityForResult(),
     ) { /* the system language screen applies changes itself */ }
 
+    // Custom ROMs can lack the per-app language screen; a row that would crash on
+    // launch must not exist (Waydroid's LineageOS build is one such ROM).
+    val localeSettingsResolvable = remember {
+        context.packageManager.queryIntentActivities(languageSettingsIntent(context), 0).isNotEmpty()
+    }
+
     val exported = stringResource(R.string.backup_exported)
     val exportFailed = stringResource(R.string.backup_export_failed)
     val readFailed = stringResource(R.string.backup_read_failed)
@@ -200,15 +206,13 @@ fun SettingsScreen(modifier: Modifier = Modifier, onOpenLicenses: () -> Unit = {
                     onChecked = viewModel::setKeepScreenOn,
                 )
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && localeSettingsResolvable) {
                 item {
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.settings_language)) },
                         supportingContent = { Text(stringResource(R.string.settings_language_support)) },
                         modifier = Modifier.clickable {
-                            val intent = Intent(SettingsAppLocaleAction)
-                                .putExtra(Intent.EXTRA_PACKAGE_NAME, context.packageName)
-                            languageLauncher.launch(intent)
+                            languageLauncher.launch(languageSettingsIntent(context))
                         },
                     )
                 }
@@ -355,7 +359,9 @@ private fun AboutBlock(modifier: Modifier = Modifier) {
 }
 
 /** System screen for per-app languages (Android 13+). */
-private val SettingsAppLocaleAction = "android.settings.APP_LOCALE_SETTINGS"
+private fun languageSettingsIntent(context: android.content.Context) =
+    Intent("android.settings.APP_LOCALE_SETTINGS")
+        .putExtra(Intent.EXTRA_PACKAGE_NAME, context.packageName)
 
 /** Document providers are loose about backup MIME types, so accept the common ones. */
 private val BackupMimeTypes = arrayOf("application/json", "text/plain", "application/octet-stream")

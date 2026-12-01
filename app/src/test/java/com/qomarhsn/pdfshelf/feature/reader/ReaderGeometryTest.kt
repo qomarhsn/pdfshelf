@@ -130,6 +130,28 @@ class DisplaySizeTest {
     fun fitWidthInALandscapeViewportStillFillsTheWidth() {
         assertEquals(IntSize(1600, 2133), ReaderGeometry.displaySize(portrait, 1600, 720, PageFit.WIDTH, 1f))
     }
+
+    /**
+     * M8: a pathological tall page (14 x 14400 pt, aspect 1:1000) at fit-width would lay out
+     * 720 x 7.2 million px, past what Compose Constraints can even represent (262,143). Its
+     * aspect is clamped to 1:[ReaderGeometry.MAX_TALL_ASPECT]; the page is squished, not crashed.
+     */
+    @Test
+    fun aPathologicallyTallPageIsLaidOutAtMost32TimesTallerThanWide() {
+        val sliver = com.qomarhsn.pdfshelf.core.pdf.PdfPageSize(14, 14400)
+        assertEquals(IntSize(720, 23040), ReaderGeometry.displaySize(sliver, 720, 1600, PageFit.WIDTH, 1f))
+        // A long screenshot (1080 x 40000 pt, 1:37) is just inside the clamp's reach -> squished to 1:32.
+        val screenshot = com.qomarhsn.pdfshelf.core.pdf.PdfPageSize(1080, 40000)
+        assertEquals(IntSize(720, 23040), ReaderGeometry.displaySize(screenshot, 720, 1600, PageFit.WIDTH, 1f))
+        // 1:20 is realistic for a banner export and stays true.
+        val banner = com.qomarhsn.pdfshelf.core.pdf.PdfPageSize(600, 12000)
+        assertEquals(IntSize(720, 14400), ReaderGeometry.displaySize(banner, 720, 1600, PageFit.WIDTH, 1f))
+        // Wide pages are harmless at fit-width and keep their true shape.
+        val strip = com.qomarhsn.pdfshelf.core.pdf.PdfPageSize(14400, 14)
+        assertEquals(IntSize(720, 1), ReaderGeometry.displaySize(strip, 720, 1600, PageFit.WIDTH, 1f))
+        // One display shape per page: fit-page squishes the same way (bounded by the viewport height).
+        assertEquals(IntSize(50, 1600), ReaderGeometry.displaySize(sliver, 720, 1600, PageFit.PAGE, 1f))
+    }
 }
 
 class ZoomMathTest {

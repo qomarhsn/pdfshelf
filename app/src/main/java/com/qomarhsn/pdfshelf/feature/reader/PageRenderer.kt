@@ -6,21 +6,43 @@ import com.qomarhsn.pdfshelf.core.pdf.PageBitmapCache
 import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
 import com.qomarhsn.pdfshelf.core.pdf.PdfSession
 import com.qomarhsn.pdfshelf.core.pdf.PixelRegion
+import com.qomarhsn.pdfshelf.core.pdf.RenderCap
+import com.qomarhsn.pdfshelf.core.pdf.RenderSize
 
 /**
  * The rendering face of an open document for the composables: full-page bitmaps at the
  * fit-width resolution and 1:1 tiles for zoomed pages, each behind a byte-budgeted cache.
- * Keys carry the size so a viewport change never serves a stale resolution.
+ * Keys carry the render size so a viewport change never serves a stale resolution.
+ *
+ * M8: a page bitmap never exceeds [maxPageBytes] or [RenderCap.MAX_EDGE_PX] on its longest edge
+ * (see [RenderCap]); the view scales such a bitmap up to the layout size, and the tile layer
+ * covers it with 1:1 tiles even at zoom 1 ([isDownscaled]).
  */
 class PageRenderer(
     val session: PdfSession,
     val pageSizes: List<PdfPageSize>,
     private val pages: BitmapCache,
     private val tiles: BitmapCache,
+    /** ARGB bytes one page bitmap may take; half of the page cache budget by default. */
+    private val maxPageBytes: Int = defaultMaxPageBytes(PageBitmapCache.pagesBudget()),
 ) {
 
-    suspend fun page(index: Int, baseWidthPx: Int, baseHeightPx: Int): Bitmap =
-        pages.get("$index:$baseWidthPx:$baseHeightPx") { session.render(index, baseWidthPx, baseHeightPx) }
+    /** Pixel size page is rendered at for a layout of [widthPx] x [heightPx]: capped, aspect kept. */
+    fun renderSize(widthPx: Int, heightPx: Int): RenderSize =
+        RenderCap.fit(widthPx, heightPx, maxPageBytes, RenderCap.MAX_EDGE_PX)
+
+    /** True when the base bitmap is smaller than its layout box, so tiles are what keeps it sharp. */
+    fun isDownscaled(widthPx: Int, heightPx: Int): Boolean {
+        val size = renderSize(widthPx, heightPx)
+        return size.width != widthPx || size.height != heightPx
+    }
+
+    suspend fun page(index: Int, baseWidthPx: Int, baseHeightPx: Int): Bitmap {
+        val size = renderSize(baseWidthPx, baseHeightPx)
+        return pages.get("$index:${size.width}:${size.height}") {
+            session.render(index, size.width, size.height)
+        }
+    }
 
     /** One tile ([region] of the zoomed page) of page [index]; [zoomTag] keys the zoom level. */
     suspend fun tile(index: Int, drawWidthPx: Int, drawHeightPx: Int, region: PixelRegion, zoomTag: String): Bitmap =
@@ -32,6 +54,11 @@ class PageRenderer(
         pages.clear()
         tiles.clear()
     }
+
+    companion object {
+        /** Half of the page cache: one page can never crowd out every other page on screen. */
+        fun defaultMaxPageBytes(pagesBudget: Int): Int = (pagesBudget / 2).coerceAtLeast(PageBitmapCache.MB)
+    }
 }
 
 /** Creates a renderer with heap-budgeted caches; tests plug in their own caches. */
@@ -40,11 +67,13 @@ fun interface RendererFactory {
 
     companion object {
         val Default: RendererFactory = RendererFactory { session, pageSizes ->
+            val pagesBudget = PageBitmapCache.pagesBudget()
             PageRenderer(
                 session = session,
                 pageSizes = pageSizes,
-                pages = PageBitmapCache(PageBitmapCache.pagesBudget()),
+                pages = PageBitmapCache(pagesBudget),
                 tiles = PageBitmapCache(PageBitmapCache.tilesBudget()),
+                maxPageBytes = PageRenderer.defaultMaxPageBytes(pagesBudget),
             )
         }
     }

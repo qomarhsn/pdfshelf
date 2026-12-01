@@ -59,7 +59,18 @@ fun PageCanvas(
     onSelectionDrag: ((start: Boolean, x: Float, y: Float) -> Unit)? = null,
 ) {
     val base by produceState<Bitmap?>(initialValue = null, page, baseWidth, baseHeight) {
-        value = runCatching { renderer.page(page, baseWidth, baseHeight) }.getOrNull()
+        // A page that cannot be rendered (engine failure, or the heap too full right now) shows
+        // its paper colour; cancellation must still reach the producer, and an OutOfMemoryError
+        // is the one error a renderer can run into on a crowded heap.
+        value = try {
+            renderer.page(page, baseWidth, baseHeight)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
+        }
     }
     val filter = if (night) {
         remember(trueBlack) { ColorFilter.colorMatrix(ColorMatrix(NightFilter.values(trueBlack))) }
@@ -71,7 +82,11 @@ fun PageCanvas(
 
     val zoomedW = (baseWidth * tileZoom).roundToInt()
     val zoomedH = (baseHeight * tileZoom).roundToInt()
-    val tiles = if (showTiles && viewportZoomed != null) {
+    // A page whose base bitmap had to be rendered below its layout size (long screenshots,
+    // posters; see RenderCap) gets 1:1 tiles even at zoom 1, so it is only blurry for the
+    // moment before the tiles land.
+    val tilesNeeded = showTiles || renderer.isDownscaled(baseWidth, baseHeight)
+    val tiles = if (tilesNeeded && viewportZoomed != null) {
         remember(zoomedW, zoomedH, viewportZoomed, layoutWidth, tileZoom) {
             TileMath.layoutTiles(zoomedW, zoomedH, viewportZoomed, zoom = zoomedW.toFloat() / layoutWidth)
         }

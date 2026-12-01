@@ -39,12 +39,20 @@ object ReaderGeometry {
         if (itemHeightPx <= 0) 0 else (position.offset * itemHeightPx).roundToInt()
 
     /**
+     * A page is never laid out more than 32 times taller than wide (M8): a pathological page
+     * (14 x 14400 pt) at fit-width would otherwise be 7.2 million px tall, past the 262,143 px a
+     * Compose [IntSize] constraint can hold, and a long screenshot 720 x 26,666 px. Such pages are
+     * squished; wide pages are harmless and keep their true shape.
+     */
+    const val MAX_TALL_ASPECT = 32f
+
+    /**
      * On-screen size of [page]: fit width fills the viewport width; fit page scales until the
      * whole page is inside the viewport. Zoom multiplies either. Items in the continuous list
      * are exactly this tall, so saved offsets are fractions of it.
      */
     fun displaySize(page: PdfPageSize, viewportWidth: Int, viewportHeight: Int, fit: PageFit, zoom: Float): IntSize {
-        val aspect = page.aspectRatio
+        val aspect = page.aspectRatio.coerceAtLeast(1f / MAX_TALL_ASPECT)
         val width = when (fit) {
             PageFit.WIDTH -> viewportWidth * zoom
             PageFit.PAGE -> minOf(viewportWidth.toFloat(), viewportHeight * aspect) * zoom

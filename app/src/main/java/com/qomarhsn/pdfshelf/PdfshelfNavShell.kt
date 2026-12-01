@@ -7,7 +7,10 @@ import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,21 +103,26 @@ fun PdfshelfNavShell(
 
     NavigationSuiteScaffold(
         modifier = modifier,
+        // None (not just empty items) so the reader gets the whole width: an empty rail in
+        // landscape still reserved 112 px of the screen.
+        layoutType = if (onReader) {
+            NavigationSuiteType.None
+        } else {
+            NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
+        },
         navigationSuiteItems = {
-            if (!onReader) {
-                topDestinations.forEach { destination ->
-                    item(
-                        selected = currentDestination?.hasRoute(destination.route::class) == true,
-                        onClick = { navController.switchTab(destination.route) },
-                        icon = {
-                            Icon(
-                                imageVector = destination.icon,
-                                contentDescription = null, // the label carries the semantics
-                            )
-                        },
-                        label = { Text(stringResource(destination.labelRes)) },
-                    )
-                }
+            topDestinations.forEach { destination ->
+                item(
+                    selected = currentDestination?.hasRoute(destination.route::class) == true,
+                    onClick = { navController.switchTab(destination.route) },
+                    icon = {
+                        Icon(
+                            imageVector = destination.icon,
+                            contentDescription = null, // the label carries the semantics
+                        )
+                    },
+                    label = { Text(stringResource(destination.labelRes)) },
+                )
             }
         },
     ) {

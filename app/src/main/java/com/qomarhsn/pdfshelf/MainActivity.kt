@@ -20,10 +20,6 @@ class MainActivity : ComponentActivity(), DocumentPickTracker {
     private var externalDocument by mutableStateOf<ExternalDocument?>(null)
     private var deliveries = 0L
 
-    /** SAF document picks in flight (relink, imports); see [deliver] for why this matters. */
-    @Volatile
-    private var pendingPicks = 0
-
     override fun onDocumentPickStarted() {
         pendingPicks += 1
     }
@@ -86,5 +82,18 @@ class MainActivity : ComponentActivity(), DocumentPickTracker {
         } catch (_: SecurityException) {
             // Not a persistable grant; the transient permission lasts for this delivery.
         }
+    }
+
+    companion object {
+        /**
+         * SAF document picks in flight, process-wide: the Waydroid DocumentsUI delivers a tap
+         * on a file inside an open pick dialog as ACTION_VIEW instead of a selection (PRD F11
+         * relink), and that delivery can start a fresh MainActivity instance in the picker's
+         * task — so the flag cannot live on one instance. Dropping such a delivery keeps the
+         * pending pick (relink, imports) authoritative instead of pushing a standalone
+         * preview of the tapped file; real "open with" deliveries have no pick pending.
+         */
+        @Volatile
+        var pendingPicks = 0
     }
 }

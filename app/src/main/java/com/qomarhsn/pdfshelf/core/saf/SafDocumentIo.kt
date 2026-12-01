@@ -25,18 +25,31 @@ class ContentResolverDocumentIo(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : SafDocumentIo {
 
+    /**
+     * Reads at most [maxBytes]; a longer document yields null rather than a prefix. The buffer
+     * grows with the content (M8): the backup cap is 32 MiB, and a small file used to allocate
+     * the whole cap up front on every restore attempt.
+     */
     override suspend fun readBytes(uri: String, maxBytes: Int): ByteArray? = withContext(ioDispatcher) {
+        if (maxBytes <= 0) return@withContext null
         try {
             resolver.openInputStream(uri.toUri())?.use { input ->
-                val buffer = ByteArray(maxBytes)
+                var buffer = ByteArray(minOf(maxBytes, CHUNK_BYTES))
                 var offset = 0
-                while (offset < maxBytes) {
-                    val read = input.read(buffer, offset, maxBytes - offset)
+                while (true) {
+                    if (offset == buffer.size) {
+                        if (buffer.size >= maxBytes) {
+                            // The cap is full: one more readable byte means the document is too large.
+                            return@use if (input.read() >= 0) null else buffer
+                        }
+                        val grown = minOf(maxBytes, buffer.size * 2)
+                        buffer = buffer.copyOf(grown)
+                    }
+                    val read = input.read(buffer, offset, buffer.size - offset)
                     if (read < 0) break
                     offset += read
                 }
-                // One more byte means the file is over the cap: refuse rather than restore a prefix.
-                if (offset == maxBytes && input.read() >= 0) null else buffer.copyOf(offset)
+                if (offset == buffer.size) buffer else buffer.copyOf(offset)
             }
         } catch (_: SecurityException) {
             null
@@ -59,5 +72,10 @@ class ContentResolverDocumentIo(
         } catch (_: IllegalArgumentException) {
             false
         }
+    }
+
+    private companion object {
+        /** First allocation; doubled until the cap. */
+        const val CHUNK_BYTES = 64 * 1024
     }
 }

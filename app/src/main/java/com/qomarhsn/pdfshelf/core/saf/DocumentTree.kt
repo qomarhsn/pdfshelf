@@ -2,11 +2,12 @@ package com.qomarhsn.pdfshelf.core.saf
 
 import android.content.ContentResolver
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import androidx.core.net.toUri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
-import java.io.IOException
+import com.qomarhsn.pdfshelf.core.common.safProbe
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -36,10 +37,19 @@ interface DocumentTree {
     suspend fun listPdfs(treeUri: String): List<TreePdf>
 }
 
-/** `DocumentsContract`-backed tree walk. All provider calls run on [ioDispatcher]. */
+/**
+ * `DocumentsContract`-backed tree walk. All provider calls run on [ioDispatcher]. Every provider
+ * call is a probe of "what is in this folder": any non-fatal provider failure (revoked grant,
+ * a folder deleted mid-walk, a provider bug surfacing as IllegalStateException or a dead remote)
+ * skips that folder instead of aborting the scan or crashing (M8; same policy as [safProbe]).
+ */
 class ResolverDocumentTree(
     private val resolver: ContentResolver,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Runs one provider query; injectable so tests can stand in for a misbehaving provider. */
+    private val query: (Uri, Array<String>) -> Cursor? = { uri, projection ->
+        resolver.query(uri, projection, null, null, null)
+    },
 ) : DocumentTree {
 
     override fun persistTreePermission(treeUri: String): Boolean = try {
@@ -55,15 +65,13 @@ class ResolverDocumentTree(
     }
 
     override suspend fun rootName(treeUri: String): String? = withContext(ioDispatcher) {
-        try {
+        val rootDocument = try {
             val tree = treeUri.toUri()
-            val rootId = DocumentsContract.getTreeDocumentId(tree)
-            nameOf(DocumentsContract.buildDocumentUriUsingTree(tree, rootId))
-        } catch (_: SecurityException) {
-            null
+            DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         } catch (_: IllegalArgumentException) {
-            null
+            return@withContext null
         }
+        safProbe(fallback = null) { nameOf(rootDocument) }
     }
 
     override suspend fun listPdfs(treeUri: String): List<TreePdf> = withContext(ioDispatcher) {
@@ -98,22 +106,17 @@ class ResolverDocumentTree(
             Document.COLUMN_DISPLAY_NAME,
             Document.COLUMN_MIME_TYPE,
         )
-        val children = mutableListOf<Triple<String, String, String>>()
-        try {
-            resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+        val children = safProbe(fallback = emptyList()) {
+            val listed = mutableListOf<Triple<String, String, String>>()
+            query(childrenUri, projection)?.use { cursor ->
                 while (cursor.moveToNext()) {
                     val id = cursor.getString(0) ?: continue
                     val name = cursor.getString(1) ?: continue
                     val mime = cursor.getString(2) ?: ""
-                    children += Triple(id, name, mime)
+                    listed += Triple(id, name, mime)
                 }
             }
-        } catch (_: SecurityException) {
-            return
-        } catch (_: IOException) {
-            return
-        } catch (_: IllegalArgumentException) {
-            return
+            listed
         }
 
         for ((id, name, mime) in children) {
@@ -130,7 +133,7 @@ class ResolverDocumentTree(
     }
 
     private fun nameOf(documentUri: Uri): String? =
-        resolver.query(documentUri, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)
+        query(documentUri, arrayOf(Document.COLUMN_DISPLAY_NAME))
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
 
     private companion object {

@@ -461,7 +461,9 @@ internal fun ShelfCard(
                 CoversRow(
                     covers = covers,
                     bookCount = bookCount,
-                    maxCoverHeight = 96.dp,
+                    // 72dp keeps chip and no-chip cards near-equal in height (3-slot tiles
+                    // compute ~71dp covers), so grid rows stay level.
+                    maxCoverHeight = 72.dp,
                 )
                 Text(
                     text = category.name,

@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -439,11 +440,17 @@ private const val FanCoverAspect = 0.72f
 private const val FanRotationDegrees = 7f
 
 /**
- * Fan height of the grid shelf card (user-approved UI-7): tall enough for a proper shelf
- * presence, and with the card's 16dp padding it leaves a visually equal ~16dp gap on every
- * side at the grid's adaptive column width.
+ * Fan height of the grid shelf card is DERIVED from the card width (user-approved UI-7):
+ * the fan box spans the card minus a 16dp gap on each side, so the visual padding reads
+ * equal on all four sides at any column width. [ShelfFanMinHeight] keeps it above the old
+ * compact look; [ShelfFanMaxHeight] stops it swelling on wide cards.
  */
-private val ShelfFanHeight = 112.dp
+private val ShelfFanMinHeight = 88.dp
+
+private val ShelfFanMaxHeight = 160.dp
+
+/** Fan box width per unit of height: cover width + the spread on both sides. */
+private const val FanVisualExtent = FanCoverAspect + 2 * 0.2f
 
 /**
  * A shelf as a quiet tonal container: its books fanned like loose papers centred above the
@@ -475,7 +482,12 @@ internal fun ShelfCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ShelfFan(covers = covers, bookCount = bookCount, height = ShelfFanHeight, emptyHint = true)
+            // The fan box takes the whole padded width, so the card's 16dp padding shows
+            // equally on the sides and above/below the fan.
+            BoxWithConstraints(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
+                val fanHeight = ((maxWidth / FanVisualExtent)).coerceIn(ShelfFanMinHeight, ShelfFanMaxHeight)
+                ShelfFan(covers = covers, bookCount = bookCount, height = fanHeight, emptyHint = true)
+            }
             Text(
                 text = category.name,
                 style = MaterialTheme.typography.titleSmall,

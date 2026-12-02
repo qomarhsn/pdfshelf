@@ -1,0 +1,44 @@
+# F-Droid build metadata for PDFshelf — ready to paste into an fdroiddata checkout as
+# metadata/com.qomarhsn.pdfshelf.yml. See fdroid/README.md for the full submission guide.
+#
+# Fields verified against the Build Metadata Reference (https://f-droid.org/en/docs/Build_Metadata_Reference/)
+# and the fdroidserver source (checkupdates.py) as of 2026-12. Name/Summary/Description are
+# intentionally absent: fdroidserver imports them from fastlane/metadata/android/en-US/ in this
+# repository (the documented best practice). No AntiFeatures apply: no ads, no tracking, no
+# proprietary dependencies, no non-free network services.
+
+Categories:
+  - Reading
+License: GPL-3.0-or-later
+AuthorName: qomarhsn
+SourceCode: https://github.com/qomarhsn/pdfshelf
+IssueTracker: https://github.com/qomarhsn/pdfshelf/issues
+Changelog: https://github.com/qomarhsn/pdfshelf/releases
+
+RepoType: git
+Repo: https://github.com/qomarhsn/pdfshelf.git
+
+Builds:
+  - versionName: 1.0.0
+    versionCode: 100
+    commit: v1.0.0
+    gradle:
+      - yes
+    output: app/build/outputs/apk/release/app-universal-release.apk
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags v[0-9]*
+UpdateCheckData: 'app/build.gradle.kts|versionCode\s*=?\s*([0-9]+)|.|pdfshelfVersionName\s*=\s*"([^"]+)"'
+MaintainerNotes: |-
+    The Gradle release outputs five APKs (four ABI splits + universal) that all share one
+    versionCode by design (major*100 + minor*10 + patch), so F-Droid builds and publishes the
+    universal APK only — the output glob above pins it and the split APKs are ignored.
+    UpdateCheckData note: versionCode is computed in Gradle (versionCodeFrom) and fdroidserver
+    only regexes source files, so the versionCode regex matches once a literal
+    `versionCode = <code>` line (kept in sync by a test) exists in app/build.gradle.kts. Until
+    then `fdroid checkupdates` fails harmlessly for this app and new Build entries are added
+    manually per release (template in fdroid/README.md); with the literal in place, tags
+    v1.0.1+ are picked up automatically (AutoUpdateMode: Version with Tags takes the tag as-is).
+    The pdfium rendering lib (io.legere:pdfiumandroid) is Apache-2.0 from Maven Central; its
+    prebuilt per-ABI .so files ship inside the Maven AAR (upstream sources public, pdfium
+    itself BSD-3-Clause — both listed in the in-app licence registry).

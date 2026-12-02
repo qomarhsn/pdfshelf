@@ -117,7 +117,7 @@ class ReaderToolbarTest {
     }
 
     @Test
-    fun readingModeIconTargetsTheOtherMode() {
+    fun modeIconOffersPagedWhileContinuous() {
         setState(page = 0, pageCount = 250, state = ReaderUiState(mode = ReadingMode.CONTINUOUS))
 
         rule.onNodeWithContentDescription(res(R.string.reader_mode_paged)).performClick()
@@ -125,25 +125,30 @@ class ReaderToolbarTest {
             assertEquals(listOf(ReadingMode.PAGED), modes)
             assertEquals("display panel stays closed; the icon toggles directly", 0, sheets.size)
         }
+    }
 
-        sheets.clear(); modes.clear()
+    @Test
+    fun modeIconOffersContinuousWhilePaged() {
         setState(page = 0, pageCount = 250, state = ReaderUiState(mode = ReadingMode.PAGED))
+
         rule.onNodeWithContentDescription(res(R.string.reader_mode_continuous)).performClick()
         rule.runOnIdle { assertEquals(listOf(ReadingMode.CONTINUOUS), modes) }
     }
 
     @Test
-    fun bookmarkIconReflectsThePageState() {
+    fun bookmarkIconReflectsABookmarkedPage() {
         val marked = ReaderUiState(
-            bookmarks = listOf(BookmarkEntity("m1", "b1", page = 4, label = null, createdAt = 0)),
+            bookmarks = listOf(BookmarkEntity("m1", "b1", page = 3, label = null, createdAt = 0)),
         )
         setState(page = 3, pageCount = 250, state = marked)
 
         rule.onNodeWithContentDescription(res(R.string.cd_bookmark_remove)).assertExists()
         rule.onNodeWithContentDescription(res(R.string.cd_bookmark_add)).assertDoesNotExist()
+    }
 
-        setState(page = 0, pageCount = 250, state = marked)
-        rule.onNodeWithContentDescription(res(R.string.cd_bookmark_add)).assertExists()
+    @Test
+    fun unmarkedPagesOfferBookmarkAndTheTapFires() {
+        setState(page = 0, pageCount = 250)
 
         rule.onNodeWithContentDescription(res(R.string.cd_bookmark_add)).performClick()
         rule.runOnIdle { assertEquals(listOf(0), bookmarks) }

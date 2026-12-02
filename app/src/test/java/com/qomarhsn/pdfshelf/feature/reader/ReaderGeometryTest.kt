@@ -299,4 +299,30 @@ class ZoomMathTest {
         assertEquals(0, ZoomMath.anchoredItemOffset(20, 100, 2f))
         assertEquals(300, ZoomMath.anchoredItemOffset(400, 100, to = 1f))
     }
+
+    @Test
+    fun scrubberOnlyMakesSenseWithMoreThanOnePage() {
+        assertEquals(false, ReaderToolbarModel.canScrub(0))
+        assertEquals(false, ReaderToolbarModel.canScrub(1))
+        assertEquals(true, ReaderToolbarModel.canScrub(2))
+    }
+
+    @Test
+    fun scrubPageRoundsAndClampsIntoTheDocument() {
+        assertEquals(0, ReaderToolbarModel.scrubPage(-3.4f, pageCount = 500))
+        assertEquals(124, ReaderToolbarModel.scrubPage(124.4f, pageCount = 500))
+        assertEquals(125, ReaderToolbarModel.scrubPage(124.6f, pageCount = 500))
+        assertEquals(499, ReaderToolbarModel.scrubPage(600f, pageCount = 500))
+        // Degenerate documents never leave page 0.
+        assertEquals(0, ReaderToolbarModel.scrubPage(0.7f, pageCount = 1))
+        assertEquals(0, ReaderToolbarModel.scrubPage(5f, pageCount = 0))
+    }
+
+    @Test
+    fun sliderValueIsTheClampedCurrentPage() {
+        assertEquals(11f, ReaderToolbarModel.sliderValue(11, pageCount = 500))
+        assertEquals(0f, ReaderToolbarModel.sliderValue(-1, pageCount = 500))
+        assertEquals(499f, ReaderToolbarModel.sliderValue(700, pageCount = 500))
+        assertEquals(0f, ReaderToolbarModel.sliderValue(0, pageCount = 1))
+    }
 }

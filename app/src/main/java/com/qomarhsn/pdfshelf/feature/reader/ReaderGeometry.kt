@@ -19,6 +19,25 @@ data class VisibleItem(val index: Int, val offset: Int, val size: Int)
 data class ReaderViewportInsets(val top: Int, val bottom: Int)
 
 /**
+ * Slider math for the reader's bottom toolbar (user-approved UI batch, item 4): the slider and
+ * the page numbers all work in zero-based page units, so the live number preview while dragging
+ * and the committed jump agree. A document with at most one page has nothing to scrub.
+ */
+object ReaderToolbarModel {
+
+    /** True when the scrubber is enabled: the document has more than one page. */
+    fun canScrub(pageCount: Int): Boolean = pageCount > 1
+
+    /** The zero-based page a slider value stands for, clamped into the document. */
+    fun scrubPage(value: Float, pageCount: Int): Int =
+        value.roundToInt().coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+
+    /** Slider value for the reader's zero-based current page, clamped into the document. */
+    fun sliderValue(page: Int, pageCount: Int): Float =
+        page.coerceIn(0, (pageCount - 1).coerceAtLeast(0)).toFloat()
+}
+
+/**
  * Pure geometry for the continuous reader: which page counts as current, how the first
  * visible item maps to a saved position and back. The composable only feeds layout numbers in.
  */

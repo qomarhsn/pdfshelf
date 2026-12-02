@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,9 +28,12 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemGestures
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -45,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -62,12 +65,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -87,7 +93,6 @@ import com.qomarhsn.pdfshelf.core.ui.rememberReducedMotion
 import com.qomarhsn.pdfshelf.feature.library.message
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /**
  * Reader screen (PRD F5, F8, F9; UX screen 5): a page with quiet floating chrome that a tap
@@ -576,8 +581,15 @@ private fun ReaderChrome(
     }
 }
 
+/**
+ * The bottom panel (user-approved UI batch, item 4): two compact rows hugging the screen bottom
+ * with only the gesture/navigation band below them. Row 1 is the scrubber — current page left
+ * (live while dragging), a small dot thumb between, total right; both numbers open the
+ * "Go to page" dialog. Row 2 holds the tool buttons, evenly spaced. The whole panel slides as
+ * one unit on chrome toggle (reduced motion: plain fade) and is capped at 600dp on wide screens.
+ */
 @Composable
-private fun ReaderToolbar(
+internal fun ReaderToolbar(
     state: ReaderUiState,
     onOpenSheet: (ReaderSheet?) -> Unit,
     onJump: (Int) -> Unit,
@@ -585,43 +597,70 @@ private fun ReaderToolbar(
     modifier: Modifier = Modifier,
 ) {
     var scrubbing by remember { mutableStateOf<Float?>(null) }
-    val lastPage = (state.pageCount - 1).coerceAtLeast(1)
+    val canScrub = ReaderToolbarModel.canScrub(state.pageCount)
+    val shown = ReaderToolbarModel.scrubPage(scrubbing ?: state.currentPage.toFloat(), state.pageCount)
+    val lastPage = (state.pageCount - 1).coerceAtLeast(0)
+    val scrubberLabel = stringResource(R.string.cd_reader_scrubber)
+    val sliderState = remember(state.pageCount) {
+        SliderState(
+            value = ReaderToolbarModel.sliderValue(state.currentPage, state.pageCount),
+            trackRange = 0f..lastPage.toFloat(),
+        )
+    }
+    LaunchedEffect(state.currentPage, scrubbing) {
+        // Keep the thumb on the reported page; the commit below already moves it optimistically,
+        // so the jump never flickers the thumb back while the position flow catches up.
+        if (scrubbing == null) {
+            sliderState.value = ReaderToolbarModel.sliderValue(state.currentPage, state.pageCount)
+        }
+    }
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier
-            .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .windowInsetsPadding(bottomBand)
-            .padding(bottom = 12.dp),
+            .widthIn(max = 600.dp)
+            .fillMaxWidth()
+            .windowInsetsPadding(bottomBand),
     ) {
-        Column(modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
+        Column(modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val shown = (scrubbing ?: state.currentPage.toFloat()).roundToInt() + 1
-                Text(
-                    text = if (scrubbing != null) {
-                        stringResource(R.string.reader_scrubber_page, shown)
-                    } else {
-                        stringResource(R.string.reader_page_label, shown, state.pageCount)
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier
-                        .clickable { onOpenSheet(ReaderSheet.JUMP) }
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                PageNumberButton(
+                    text = (shown + 1).toString(),
+                    contentDescription = stringResource(R.string.reader_page_current_cd, shown + 1, state.pageCount),
+                    emphasized = true,
+                    onOpenSheet = onOpenSheet,
                 )
-                Spacer(modifier = Modifier.width(8.dp))
                 Slider(
-                    value = (scrubbing ?: state.currentPage.toFloat()).coerceIn(0f, lastPage.toFloat()),
+                    state = sliderState,
+                    enabled = canScrub,
                     onValueChange = { scrubbing = it },
                     onValueChangeFinished = {
-                        scrubbing?.let { page -> onJump(page.roundToInt()) }
+                        val page = ReaderToolbarModel.scrubPage(sliderState.value, state.pageCount)
+                        sliderState.value = page.toFloat()
+                        onJump(page)
                         scrubbing = null
                     },
-                    valueRange = 0f..lastPage.toFloat(),
-                    modifier = Modifier.weight(1f),
+                    thumb = {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { contentDescription = scrubberLabel },
+                )
+                PageNumberButton(
+                    text = state.pageCount.toString(),
+                    contentDescription = stringResource(R.string.reader_page_total_cd, state.pageCount),
+                    emphasized = false,
+                    onOpenSheet = onOpenSheet,
                 )
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 IconButton(onClick = { onOpenSheet(ReaderSheet.CONTENTS) }) {
                     Icon(Icons.Outlined.Toc, contentDescription = stringResource(R.string.cd_reader_contents))
                 }
@@ -630,6 +669,36 @@ private fun ReaderToolbar(
                 }
             }
         }
+    }
+}
+
+/**
+ * One of the two page numbers around the scrubber (user-approved UI batch, item 4); tapping
+ * either opens the existing "Go to page" dialog. Tabular figures so the number does not wiggle
+ * while dragging; 48dp touch target around a quiet text label.
+ */
+@Composable
+private fun PageNumberButton(
+    text: String,
+    contentDescription: String,
+    emphasized: Boolean,
+    onOpenSheet: (ReaderSheet?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clickable(onClickLabel = stringResource(R.string.cd_reader_jump)) { onOpenSheet(ReaderSheet.JUMP) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+            color = if (emphasized) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .semantics { this.contentDescription = contentDescription }
+                .padding(horizontal = 8.dp),
+        )
     }
 }
 

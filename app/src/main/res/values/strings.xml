@@ -155,8 +155,8 @@
     <string name="cd_bookmark_add">Bookmark this page</string>
     <string name="cd_bookmark_remove">Remove bookmark</string>
     <string name="cd_bookmark_edit">Edit bookmark</string>
-    <string name="reader_page_label">%1$d / %2$d</string>
-    <string name="reader_scrubber_page">Page %1$d</string>
+    <string name="reader_page_current_cd">Current page, %1$d of %2$d</string>
+    <string name="reader_page_total_cd">Total pages, %1$d</string>
     <string name="reader_password_title">Password required</string>
     <string name="reader_password_text">This PDF is protected. The password is used to open it and is never saved.</string>
     <string name="reader_password_field">Password</string>

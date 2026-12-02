@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -459,8 +460,8 @@ internal fun ShelfCard(
             ) {
                 CoversRow(
                     covers = covers,
-                    extraCount = bookCount,
-                    height = 96.dp,
+                    bookCount = bookCount,
+                    maxCoverHeight = 96.dp,
                 )
                 Text(
                     text = category.name,
@@ -505,8 +506,8 @@ internal fun ShelfCardRow(
             ) {
                 CoversRow(
                     covers = covers,
-                    extraCount = bookCount,
-                    height = 56.dp,
+                    bookCount = bookCount,
+                    maxCoverHeight = 56.dp,
                 )
                 Text(
                     text = category.name,
@@ -527,55 +528,71 @@ internal fun ShelfCardRow(
 }
 
 /**
- * The books of a shelf shown as clipped, rounded covers; past [MaxShelfCardCovers] a "+N" chip
- * (from the true book count) closes the row. Without covers the shelf shows one quiet book glyph.
+ * The books of a shelf shown as clipped, rounded covers sized to fit the card (past the fitted
+ * count a "+N" chip — from the true book count — closes the row). Without covers the shelf
+ * shows one quiet book glyph.
  */
 @Composable
 private fun CoversRow(
     covers: List<String>,
-    extraCount: Int,
-    height: Dp,
+    bookCount: Int,
+    maxCoverHeight: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val shown = covers.take(MaxShelfCardCovers)
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (shown.isEmpty()) {
+    BoxWithConstraints(modifier) {
+        val gap = 6.dp
+        val minCoverWidth = 44.dp
+        val capacity = (((maxWidth + gap) / (minCoverWidth + gap)).toInt()).coerceIn(1, MaxShelfCardCovers)
+        val shown = covers.take(if (bookCount > capacity) capacity - 1 else capacity)
+        val overflow = (bookCount - shown.size).coerceAtLeast(0)
+        val slots = shown.size + if (overflow > 0) 1 else 0
+        if (slots == 0) {
             CoverImage(
                 coverPath = null,
                 modifier = Modifier
-                    .height(height)
+                    .height(maxCoverHeight)
                     .aspectRatio(0.72f)
                     .clip(RoundedCornerShape(6.dp)),
             )
         } else {
-            shown.forEach { path ->
-                CoverImage(
-                    coverPath = path,
-                    modifier = Modifier
-                        .height(height)
-                        .aspectRatio(0.72f)
-                        .clip(RoundedCornerShape(6.dp)),
-                )
-            }
-        }
-        if (extraCount > shown.size) {
-            Box(
-                modifier = Modifier
-                    .height(height)
-                    .width(height * 0.55f)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.shelf_badge_more, extraCount - shown.size),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            val slotWidth = (maxWidth - gap * (slots - 1)) / slots
+            val coverHeight = minOf(slotWidth / 0.72f, maxCoverHeight)
+            val coverWidth = coverHeight * 0.72f
+            Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+                if (shown.isEmpty()) {
+                    CoverImage(
+                        coverPath = null,
+                        modifier = Modifier
+                            .height(coverHeight)
+                            .width(coverWidth)
+                            .clip(RoundedCornerShape(6.dp)),
+                    )
+                }
+                shown.forEach { path ->
+                    CoverImage(
+                        coverPath = path,
+                        modifier = Modifier
+                            .height(coverHeight)
+                            .width(coverWidth)
+                            .clip(RoundedCornerShape(6.dp)),
+                    )
+                }
+                if (overflow > 0) {
+                    Box(
+                        modifier = Modifier
+                            .height(coverHeight)
+                            .width(slotWidth)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.shelf_badge_more, overflow),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }

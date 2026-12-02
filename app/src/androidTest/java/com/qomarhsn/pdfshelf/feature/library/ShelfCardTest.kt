@@ -2,6 +2,7 @@ package com.qomarhsn.pdfshelf.feature.library
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -13,9 +14,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The tonal shelf cards on Library home (user-approved UI batch, item 3): covers row inside a
- * container card, the shelf name below, a number-only count badge on the top-left (read as
- * "N books" by TalkBack), and no "N books" text line anymore. The card itself is the tap target.
+ * The tonal shelf cards on Library home (user-approved UI-6): books fanned like loose papers
+ * inside a container card, the shelf name below, a number-only count badge on the top-left
+ * (read as "N books" by TalkBack), and a "+N" chip when the fan does not fit the count. The
+ * card itself is the tap target.
  */
 @RunWith(AndroidJUnit4::class)
 class ShelfCardTest {
@@ -64,6 +66,36 @@ class ShelfCardTest {
 
         rule.onNodeWithText("Essays").performClick()
         rule.runOnIdle { assertEquals("shelf", opened) }
+    }
+
+    @Test
+    fun fanDrawsUpToThreeCovers() {
+        rule.setContent {
+            MaterialTheme {
+                ShelfCard(
+                    category = shelf(),
+                    bookCount = 3,
+                    covers = listOf("a.jpg", "b.jpg", "c.jpg", "d.jpg"),
+                    onClick = { },
+                )
+            }
+        }
+
+        // The fan caps at three covers; a fourth on the list never adds a node.
+        rule.onAllNodesWithTag("shelf-fan-cover").assertCountEquals(3)
+    }
+
+    @Test
+    fun emptyShelfShowsOnePlaceholderAndNoChip() {
+        rule.setContent {
+            MaterialTheme {
+                ShelfCard(category = shelf(), bookCount = 0, covers = emptyList(), onClick = { })
+            }
+        }
+
+        rule.onAllNodesWithTag("shelf-fan-cover").assertCountEquals(0)
+        rule.onAllNodesWithTag("shelf-fan-placeholder").assertCountEquals(1)
+        rule.onNodeWithText("+0").assertDoesNotExist()
     }
 
     @Test

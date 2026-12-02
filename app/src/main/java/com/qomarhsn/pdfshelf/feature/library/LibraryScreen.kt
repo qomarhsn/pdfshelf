@@ -2,7 +2,6 @@ package com.qomarhsn.pdfshelf.feature.library
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -55,7 +55,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -427,14 +429,19 @@ private fun androidx.compose.foundation.lazy.LazyListScope.listShelfSections(
 /** Corner radius shared by every tonal container card on Library home. */
 private val LibraryCardShape = RoundedCornerShape(16.dp)
 
-/** Covers a shelf card shows before the "+N" chip takes over. */
-private const val MaxShelfCardCovers = 5
+/** Covers a shelf fan shows before the "+N" chip takes over (UX.md: up to 3 fanned covers). */
+private const val FanCoverCount = 3
+
+/** How far each fan cover leans (degrees), the pre-UI4 tile values. */
+private const val FanRotationDegrees = 7f
+
+/** Books look: cover width as a share of its height. */
+private const val FanCoverAspect = 0.72f
 
 /**
- * A shelf as a quiet tonal container (user-approved UI batch, item 3): its books' covers in a
- * clipped row, the name centred below, and a number-only count badge on the card's top-left
- * corner. The old "N books" line is gone — the badge (read as "N books" by TalkBack) carries
- * the count. The whole card is the tap target, well past 48dp.
+ * A shelf as a quiet tonal container: its books fanned like loose papers centred above the
+ * name, and a number-only count badge on the card's top-left corner (read as "N books" by
+ * TalkBack). The whole card is the tap target, well past 48dp.
  */
 @Composable
 internal fun ShelfCard(
@@ -458,13 +465,7 @@ internal fun ShelfCard(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                CoversRow(
-                    covers = covers,
-                    bookCount = bookCount,
-                    // 72dp keeps chip and no-chip cards near-equal in height (3-slot tiles
-                    // compute ~71dp covers), so grid rows stay level.
-                    maxCoverHeight = 72.dp,
-                )
+                ShelfFan(covers = covers, bookCount = bookCount, height = 88.dp)
                 Text(
                     text = category.name,
                     style = MaterialTheme.typography.titleSmall,
@@ -483,7 +484,7 @@ internal fun ShelfCard(
     }
 }
 
-/** Dense list variant of [ShelfCard]: full-width tonal card, covers left, name beside them. */
+/** Dense list variant of [ShelfCard]: full-width tonal card, compact fan left, name beside it. */
 @Composable
 internal fun ShelfCardRow(
     category: CategoryEntity,
@@ -506,11 +507,7 @@ internal fun ShelfCardRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CoversRow(
-                    covers = covers,
-                    bookCount = bookCount,
-                    maxCoverHeight = 56.dp,
-                )
+                ShelfFan(covers = covers, bookCount = bookCount, height = 56.dp)
                 Text(
                     text = category.name,
                     style = MaterialTheme.typography.titleSmall,
@@ -530,73 +527,81 @@ internal fun ShelfCardRow(
 }
 
 /**
- * The books of a shelf shown as clipped, rounded covers sized to fit the card (past the fitted
- * count a "+N" chip — from the true book count — closes the row). Without covers the shelf
- * shows one quiet book glyph.
+ * The shelf's books fanned like loose papers (the pre-UI4 tile drawing, restored inside the
+ * tonal card): slightly rotated, overlapping covers, the list's first cover drawn last so it
+ * sits on top. Past [FanCoverCount] covers a "+N" chip sits on the fan's lower corner. An
+ * empty shelf shows one quiet cover placeholder. The fan box holds the whole visual extent of
+ * the fan (covers + spread), so list rows never get covers bleeding over the name.
  */
 @Composable
-private fun CoversRow(
+private fun ShelfFan(
     covers: List<String>,
     bookCount: Int,
-    maxCoverHeight: Dp,
+    height: Dp,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier) {
-        val gap = 6.dp
-        val minCoverWidth = 44.dp
-        val capacity = (((maxWidth + gap) / (minCoverWidth + gap)).toInt()).coerceIn(1, MaxShelfCardCovers)
-        val shown = covers.take(if (bookCount > capacity) capacity - 1 else capacity)
-        val overflow = (bookCount - shown.size).coerceAtLeast(0)
-        val slots = shown.size + if (overflow > 0) 1 else 0
-        if (slots == 0) {
+    val coverWidth = height * FanCoverAspect
+    val spread = height * 0.2f
+    BoxWithConstraints(
+        modifier = modifier
+            .width(coverWidth + spread * 2)
+            .height(height),
+        contentAlignment = Alignment.Center,
+    ) {
+        val shown = covers.take(FanCoverCount)
+        if (shown.isEmpty()) {
             CoverImage(
                 coverPath = null,
                 modifier = Modifier
-                    .height(maxCoverHeight)
-                    .aspectRatio(0.72f)
-                    .clip(RoundedCornerShape(6.dp)),
+                    .fillMaxHeight()
+                    .aspectRatio(FanCoverAspect)
+                    .testTag("shelf-fan-placeholder"),
             )
         } else {
-            val slotWidth = (maxWidth - gap * (slots - 1)) / slots
-            val coverHeight = minOf(slotWidth / 0.72f, maxCoverHeight)
-            val coverWidth = coverHeight * 0.72f
-            Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
-                if (shown.isEmpty()) {
-                    CoverImage(
-                        coverPath = null,
-                        modifier = Modifier
-                            .height(coverHeight)
-                            .width(coverWidth)
-                            .clip(RoundedCornerShape(6.dp)),
-                    )
-                }
-                shown.forEach { path ->
-                    CoverImage(
-                        coverPath = path,
-                        modifier = Modifier
-                            .height(coverHeight)
-                            .width(coverWidth)
-                            .clip(RoundedCornerShape(6.dp)),
-                    )
-                }
-                if (overflow > 0) {
-                    Box(
-                        modifier = Modifier
-                            .height(coverHeight)
-                            .width(slotWidth)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.shelf_badge_more, overflow),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+            // Draw oldest first so the first cover of the list overlaps on top.
+            shown.asReversed().forEachIndexed { drawnIndex, path ->
+                val slot = drawnIndex - (shown.size - 1) / 2 // -1, 0, +1 across the fan
+                CoverImage(
+                    coverPath = path,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .aspectRatio(FanCoverAspect)
+                        .testTag("shelf-fan-cover")
+                        .graphicsLayer {
+                            rotationZ = slot * FanRotationDegrees
+                            translationX = slot * spread.toPx()
+                            transformOrigin = TransformOrigin(0.5f, 0.9f)
+                        },
+                )
             }
         }
+        if (bookCount > shown.size) {
+            ShelfMoreChip(
+                count = bookCount - shown.size,
+                modifier = Modifier.align(Alignment.BottomEnd),
+            )
+        }
+    }
+}
+
+/**
+ * The "+N" chip of a fanned shelf card: number only, one container step stronger than the card
+ * (surfaceContainerHigh on surfaceContainerLow — tonal roles only, so dark, AMOLED and dynamic
+ * color all adapt; onSurfaceVariant keeps AA contrast on it).
+ */
+@Composable
+private fun ShelfMoreChip(count: Int, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier,
+    ) {
+        Text(
+            text = stringResource(R.string.shelf_badge_more, count),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
     }
 }
 

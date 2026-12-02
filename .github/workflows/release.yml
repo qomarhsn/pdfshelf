@@ -1,0 +1,463 @@
+# Tag-driven release pipeline: push a v* tag -> build the release APKs -> verify every
+# APK -> an AI model chain writes the release post -> publish the GitHub release with the
+# five renamed APKs. Build only: tests and lint are run by humans before tagging, not here.
+#
+# Repo secrets referenced (names only, never values):
+#   PDFSHELF_KEYSTORE_BASE64, PDFSHELF_KEYSTORE_PASSWORD, PDFSHELF_KEY_ALIAS,
+#   PDFSHELF_KEY_PASSWORD, AI_API_BASE, AI_API_KEY, AI_MODELS (comma-separated model ids,
+#   tried in order: free first, paid backups after; first success wins).
+#
+# Secret hygiene: secret values only ever flow into env: mappings (which GitHub masks) and
+# straight into curl header files. No script prints a secret value, a request body, response
+# headers, or raw error bodies; failures are logged as model id + HTTP status + error type.
+#
+# Supply-chain discipline: every action is pinned to an immutable commit SHA.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, verify and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out (full history and markers, for release notes)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle (dependency caching + wrapper validation)
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Ensure Android SDK licenses are accepted
+        # ubuntu-latest ships a preinstalled SDK; AGP auto-installs any missing platform or
+        # build-tools once licenses are accepted, so no third-party SDK action is needed.
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_DIR" ]; then
+            echo "::error::No Android SDK found at $SDK_DIR on the runner"
+            exit 1
+          fi
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            # Non-interactive acceptance; a no-op when the image already accepted them.
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+          echo "Android SDK: $SDK_DIR"
+          ls "$SDK_DIR/licenses" || true
+
+      - name: Check tag against pdfshelfVersionName
+        id: version
+        run: |
+          set -euo pipefail
+          LINE="$(grep -Em1 'pdfshelfVersionName[[:space:]]*=' app/build.gradle.kts || true)"
+          if [ -z "$LINE" ]; then
+            echo "::error::pdfshelfVersionName not found in app/build.gradle.kts"
+            exit 1
+          fi
+          VERSION="$(sed -E 's/^[^"]*"([^"]+)".*/\1/' <<<"$LINE")"
+          EXPECTED="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" != "$EXPECTED" ]; then
+            echo "::error::Tag '$GITHUB_REF_NAME' does not match pdfshelfVersionName '$VERSION' in app/build.gradle.kts. Bump the version (or move the tag) so that v<version> equals the versionName exactly, then push again."
+            exit 1
+          fi
+          IFS='.' read -r MAJOR MINOR PATCH <<<"$VERSION"
+          VERSION_CODE=$((MAJOR * 100 + MINOR * 10 + PATCH))
+          {
+            echo "version=$VERSION"
+            echo "version_code=$VERSION_CODE"
+          } >> "$GITHUB_OUTPUT"
+          echo "Building PDFshelf $VERSION (versionCode $VERSION_CODE) from $GITHUB_REF_NAME"
+
+      - name: Prepare signing (secret values are never printed)
+        env:
+          PDFSHELF_KEYSTORE_BASE64: ${{ secrets.PDFSHELF_KEYSTORE_BASE64 }}
+          PDFSHELF_KEYSTORE_PASSWORD: ${{ secrets.PDFSHELF_KEYSTORE_PASSWORD }}
+          PDFSHELF_KEY_ALIAS: ${{ secrets.PDFSHELF_KEY_ALIAS }}
+          PDFSHELF_KEY_PASSWORD: ${{ secrets.PDFSHELF_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEYSTORE="$RUNNER_TEMP/keystore.p12"
+          printf '%s' "$PDFSHELF_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          if [ ! -s "$KEYSTORE" ]; then
+            echo "::error::Decoded keystore is empty — check the PDFSHELF_KEYSTORE_BASE64 secret"
+            exit 1
+          fi
+          # The four pdfshelf.* properties are exactly what app/build.gradle.kts reads.
+          # setup-gradle caches only caches/ and notifications/, never gradle.properties.
+          mkdir -p "$HOME/.gradle"
+          {
+            printf 'pdfshelf.keystore=%s\n' "$KEYSTORE"
+            printf 'pdfshelf.keystore.password=%s\n' "$PDFSHELF_KEYSTORE_PASSWORD"
+            printf 'pdfshelf.keyAlias=%s\n' "$PDFSHELF_KEY_ALIAS"
+            printf 'pdfshelf.keyPassword=%s\n' "$PDFSHELF_KEY_PASSWORD"
+          } > "$HOME/.gradle/gradle.properties"
+          echo "Keystore decoded and Gradle signing properties prepared (file contents withheld)."
+
+      - name: Build release APKs (no tests/lint here — humans gate those before tagging)
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Verify every APK (signature, alignment, version, permissions)
+        env:
+          EXPECTED_NAME: ${{ steps.version.outputs.version }}
+          EXPECTED_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT_DIR="$(ls -d "$SDK_DIR"/build-tools/* 2>/dev/null | sort -V | tail -n 1)"
+          export PATH="$BT_DIR:$PATH"
+          for tool in apksigner zipalign aapt2; do
+            command -v "$tool" > /dev/null || { echo "::error::$tool not found in $BT_DIR"; exit 1; }
+          done
+          OUT_DIR="app/build/outputs/apk/release"
+          shopt -s nullglob
+          APKS=("$OUT_DIR"/*.apk)
+          if [ "${#APKS[@]}" -ne 5 ]; then
+            echo "::error::Expected exactly 5 APKs in $OUT_DIR, found ${#APKS[@]}:"
+            ls -la "$OUT_DIR" || true
+            exit 1
+          fi
+          EXPECTED_PERM="com.qomarhsn.pdfshelf.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+          FAIL=0
+          for apk in "${APKS[@]}"; do
+            NAME="$(basename "$apk")"
+            echo "### Verifying $NAME"
+            SIG="$(apksigner verify --verbose --print-certs "$apk")"
+            if ! grep -Eq 'Verified using v2 scheme( \([^)]*\))?: true' <<<"$SIG"; then
+              echo "::error::$NAME: not verified under signature scheme v2"
+              FAIL=1
+            fi
+            if ! grep -Eq 'Verified using v3 scheme( \([^)]*\))?: true' <<<"$SIG"; then
+              echo "::error::$NAME: not verified under signature scheme v3"
+              FAIL=1
+            fi
+            if grep -q 'CN=Android Debug' <<<"$SIG"; then
+              echo "::error::$NAME: signed with the Android Debug certificate"
+              FAIL=1
+            fi
+            if ! zipalign -c -P 16 4 "$apk"; then
+              echo "::error::$NAME: zipalign check failed (16 KiB page alignment)"
+              FAIL=1
+            fi
+            BADGING="$(aapt2 dump badging "$apk" | grep '^package:')"
+            if ! grep -q "versionCode='$EXPECTED_CODE'" <<<"$BADGING"; then
+              echo "::error::$NAME: wrong versionCode (expected $EXPECTED_CODE): $BADGING"
+              FAIL=1
+            fi
+            if ! grep -q "versionName='$EXPECTED_NAME'" <<<"$BADGING"; then
+              echo "::error::$NAME: wrong versionName (expected $EXPECTED_NAME): $BADGING"
+              FAIL=1
+            fi
+            PERMS="$(aapt2 dump permissions "$apk")"
+            PERM_COUNT="$(grep -c 'uses-permission' <<<"$PERMS" || true)"
+            if [ "$PERM_COUNT" -ne 1 ] || ! grep -qF "$EXPECTED_PERM" <<<"$PERMS"; then
+              echo "::error::$NAME: expected only the permission $EXPECTED_PERM, got:"
+              printf '%s\n' "$PERMS"
+              FAIL=1
+            fi
+          done
+          if [ "$FAIL" -ne 0 ]; then
+            echo "::error::APK verification failed — the release will NOT be published"
+            exit 1
+          fi
+          echo "All ${#APKS[@]} APKs verified: schemes v2+v3, release certificate, zipalign -P 16, versionCode $EXPECTED_CODE / versionName $EXPECTED_NAME, permission allowlist."
+
+      - name: Collect changelog and commit list for the release post
+        id: notes-input
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          NOTES="$RUNNER_TEMP/notes"
+          mkdir -p "$NOTES"
+          CHANGELOG_FILE="fastlane/metadata/android/en-US/changelogs/${VERSION_CODE}.txt"
+          if [ -f "$CHANGELOG_FILE" ]; then
+            cp "$CHANGELOG_FILE" "$NOTES/changelog.txt"
+            echo "Changelog found: $CHANGELOG_FILE"
+          else
+            : > "$NOTES/changelog.txt"
+            echo "::warning::No changelog file at $CHANGELOG_FILE — release notes will rely on the commit list"
+          fi
+          PREV="$( { git tag -l 'v*' --sort=-v:refname | grep -vFx "$GITHUB_REF_NAME" | head -n 1; } || true )"
+          if [ -n "$PREV" ]; then
+            echo "Commits since $PREV"
+            git log --pretty=format:'- %s' "$PREV..$GITHUB_REF_NAME" > "$NOTES/commits.txt"
+          else
+            echo "No previous release tag — using all commits"
+            git log --pretty=format:'- %s' "$GITHUB_REF_NAME" > "$NOTES/commits.txt"
+          fi
+
+      - name: Generate release post (model chain, deterministic fallback)
+        id: release-notes
+        env:
+          AI_API_BASE: ${{ secrets.AI_API_BASE }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          AI_MODELS: ${{ secrets.AI_MODELS }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          NOTES="$RUNNER_TEMP/notes"
+          CHANGELOG="$(cat "$NOTES/changelog.txt")"
+          COMMITS="$(cat "$NOTES/commits.txt")"
+
+          SYSTEM_PROMPT="$(cat <<'EOF'
+          You are a professional, friendly and concise release-notes writer for PDFshelf, a FOSS, fully offline Android PDF reader (no ads, no tracking, no INTERNET permission). Write the release post for a new version.
+
+          Output ONLY two markdown pieces and nothing else:
+          1. A short intro paragraph of 2-3 sentences.
+          2. A section headed exactly "### What's new" with a bullet list of at most 8 bullets summarising the changelog and commit messages given below.
+
+          Rules: never invent features that are not present in the input; markdown only; no text before or after the two pieces; no headings other than "### What's new".
+          EOF
+          )"
+          USER_PROMPT="$(printf 'Release version: %s\n\nFastlane changelog:\n%s\n\nCommit subjects since the previous release:\n%s\n' "$VERSION" "$CHANGELOG" "$COMMITS")"
+
+          PAYLOAD="$NOTES/payload.json"
+          HEADERS="$NOTES/headers.txt"
+          RESPONSE="$NOTES/response.json"
+          HTTP_STATUS="$NOTES/http_status.txt"
+          CURL_ERR="$NOTES/curl_err.txt"
+          CONTENT="$NOTES/ai.md"
+
+          prepare_request() {
+            jq -n \
+              --arg model "$1" \
+              --arg system "$SYSTEM_PROMPT" \
+              --arg user "$USER_PROMPT" \
+              '{model: $model, messages: [{role: "system", content: $system}, {role: "user", content: $user}], temperature: 0.4, max_tokens: 1500}' \
+              > "$PAYLOAD"
+            # The API key is read from this file by curl; it never appears on a command line.
+            {
+              printf 'Authorization: Bearer %s\n' "$AI_API_KEY"
+              printf 'Content-Type: application/json\n'
+            } > "$HEADERS"
+          }
+
+          is_usable() {
+            local text="$1"
+            [ -n "$text" ] || return 1
+            [ "${#text}" -le 12000 ] || return 1
+            grep -q "What.s new" <<<"$text" || return 1
+            grep -q '^[[:space:]]*[-*] ' <<<"$text" || return 1
+            return 0
+          }
+
+          # One attempt against one model. On failure this prints exactly one line:
+          # model id + HTTP status + error type. Response bodies, headers and curl's own
+          # stderr are captured to files and never printed.
+          attempt_model() {
+            local model="$1" status finish
+            prepare_request "$model"
+            echo "Requesting AI model: $model (request size: $(wc -c < "$PAYLOAD") bytes)"
+            if ! curl -sS --max-time 120 -H "@$HEADERS" --data-binary "@$PAYLOAD" \
+                 -o "$RESPONSE" -w '%{http_code}' > "$HTTP_STATUS" \
+                 2> "$CURL_ERR" "$AI_API_BASE/chat/completions"; then
+              echo "Model $model failed: transport error (connection failure or timeout)"
+              return 1
+            fi
+            status="$(cat "$HTTP_STATUS")"
+            if [[ ! "$status" =~ ^2 ]]; then
+              echo "Model $model failed: HTTP status ${status:-none}"
+              return 1
+            fi
+            if ! finish="$(jq -r '.choices[0].finish_reason // "unknown"' "$RESPONSE" 2> /dev/null)"; then
+              echo "Model $model failed: HTTP status $status, unparseable response"
+              return 1
+            fi
+            if ! jq -er '.choices[0].message.content' "$RESPONSE" > "$CONTENT" 2> /dev/null; then
+              echo "Model $model failed: HTTP status $status, no message content"
+              return 1
+            fi
+            sed -i -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$CONTENT"
+            sed -i '/^```/d' "$CONTENT"
+            if [ "$finish" != "stop" ] && [ "$finish" != "unknown" ]; then
+              echo "Model $model failed: HTTP status $status, truncated response"
+              return 1
+            fi
+            if ! is_usable "$(cat "$CONTENT")"; then
+              echo "Model $model failed: HTTP status $status, unusable content"
+              return 1
+            fi
+            echo "Model $model succeeded"
+            return 0
+          }
+
+          # Ordered, de-duplicated model chain (free first, paid backups after).
+          declare -a MODELS=()
+          declare -A ATTEMPTED=()
+          while IFS= read -r -d, model || [ -n "$model" ]; do
+            model="${model//[[:space:]]/}"
+            [ -n "$model" ] || continue
+            if [ -n "${ATTEMPTED[$model]:-}" ]; then
+              echo "Skipping repeat model: $model"
+              continue
+            fi
+            ATTEMPTED["$model"]=1
+            MODELS+=("$model")
+          done <<<"$AI_MODELS,"
+
+          MODEL_USED=""
+          for model in "${MODELS[@]}"; do
+            if attempt_model "$model"; then
+              MODEL_USED="$model"
+              break
+            fi
+            echo "Single retry for model: $model (after 10 s)"
+            sleep 10
+            if attempt_model "$model"; then
+              MODEL_USED="$model"
+              break
+            fi
+            echo "Model $model exhausted — moving to the next model"
+          done
+
+          SOURCE="fallback"
+          INTRO=""
+          BULLETS=""
+          if [ -n "$MODEL_USED" ]; then
+            SOURCE="ai"
+            INTRO="$(awk '/^#+[[:space:]]*What.s new/{exit} {print}' "$CONTENT" | sed -e '/./,$!d')"
+            BULLETS="$(awk '/^#+[[:space:]]*What.s new/{seen=1; next} seen && /^[[:space:]]*[-*][[:space:]]/{sub(/^[[:space:]]*[-*][[:space:]]*/, "- "); print}' "$CONTENT" | head -n 8)"
+          else
+            echo "::warning::All AI models failed — shipping the changelog/commit fallback"
+            CL_LINES="$(sed '/^[[:space:]]*$/d' <<<"$CHANGELOG")"
+            if [ -n "$CL_LINES" ]; then
+              INTRO="$(head -n 3 <<<"$CL_LINES" | tr '\n' ' ' | sed -e 's/[[:space:]]\+/ /g' -e 's/^ //' -e 's/ $//')"
+              BULLETS="$(head -n 8 <<<"$CL_LINES" | sed -E 's/^[[:space:]]*[-*•]?[[:space:]]*/- /')"
+            elif [ -n "$COMMITS" ]; then
+              INTRO="PDFshelf $VERSION is out — download it below and enjoy a fast, fully offline PDF reader."
+              BULLETS="$(head -n 8 <<<"$COMMITS")"
+            fi
+          fi
+          [ -n "$INTRO" ] || INTRO="PDFshelf $VERSION is out."
+          [ -n "$BULLETS" ] || BULLETS="- Bug fixes and polish"
+
+          {
+            echo "# PDFshelf $VERSION"
+            echo
+            echo "$INTRO"
+            echo
+            echo "### What's new"
+            echo
+            echo "$BULLETS"
+            echo
+            echo "## Downloads"
+            echo
+            echo "| APK | Best for |"
+            echo "| --- | --- |"
+            echo "| \`PDFshelf-v$VERSION-universal.apk\` | Not sure? Use this one |"
+            echo "| \`PDFshelf-v$VERSION-arm64-v8a.apk\` | Most phones since ~2017 |"
+            echo "| \`PDFshelf-v$VERSION-armeabi-v7a.apk\` | Older 32-bit phones |"
+            echo "| \`PDFshelf-v$VERSION-x86_64.apk\` | x86_64 devices/emulators |"
+            echo "| \`PDFshelf-v$VERSION-x86.apk\` | 32-bit x86 |"
+            echo
+            echo "Requires Android 8.0+. No INTERNET permission — fully offline."
+            echo
+            if [ -n "$COMMITS" ]; then
+              echo '<details>'
+              echo '<summary>Full commit list</summary>'
+              echo
+              echo "$COMMITS"
+              echo
+              echo '</details>'
+              echo
+            fi
+            echo "### Verify your download"
+            echo
+            echo '```bash'
+            echo "apksigner verify --verbose --print-certs PDFshelf-v$VERSION-universal.apk"
+            echo '```'
+            echo
+            echo "APKs are signed with the PDFshelf release key — never the Android Debug certificate — under signature schemes v2 and v3."
+          } > body.md
+          {
+            echo "ai_source=$SOURCE"
+            echo "ai_model=$MODEL_USED"
+          } >> "$GITHUB_OUTPUT"
+          echo "Release body assembled (source: $SOURCE) -> body.md"
+
+      - name: Rename APKs for the release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          OUT_DIR="app/build/outputs/apk/release"
+          DIST="$RUNNER_TEMP/apks"
+          mkdir -p "$DIST"
+          rename_apk() {
+            local src="$1" suffix="$2"
+            if [ ! -f "$src" ]; then
+              echo "::error::Expected build output $src is missing"
+              ls -la "$OUT_DIR" || true
+              exit 1
+            fi
+            cp "$src" "$DIST/PDFshelf-v$VERSION-$suffix.apk"
+          }
+          rename_apk "$OUT_DIR/app-universal-release.apk"   "universal"
+          rename_apk "$OUT_DIR/app-arm64-v8a-release.apk"   "arm64-v8a"
+          rename_apk "$OUT_DIR/app-armeabi-v7a-release.apk" "armeabi-v7a"
+          rename_apk "$OUT_DIR/app-x86_64-release.apk"      "x86_64"
+          rename_apk "$OUT_DIR/app-x86-release.apk"         "x86"
+          ls -l "$DIST"
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/apks/*.apk \
+            --title "PDFshelf $VERSION" \
+            --notes-file body.md \
+            --latest
+
+      - name: Write job summary
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          AI_SOURCE: ${{ steps.release-notes.outputs.ai_source }}
+          AI_MODEL_USED: ${{ steps.release-notes.outputs.ai_model }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## PDFshelf $VERSION released"
+            echo
+            echo "- Version: \`$VERSION\` (versionCode \`$VERSION_CODE\`)"
+            if [ "$AI_SOURCE" = "ai" ]; then
+              echo "- Release notes: AI (model: \`$AI_MODEL_USED\`)"
+            else
+              echo "- Release notes: fallback (changelog + commit list)"
+            fi
+            echo "- Release URL: https://github.com/$GITHUB_REPOSITORY/releases/$GITHUB_REF_NAME"
+            echo
+            echo "| Published APK |"
+            echo "| --- |"
+            for f in "$RUNNER_TEMP"/apks/*.apk; do
+              echo "| $(basename "$f") |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove signing material
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/keystore.p12" "$HOME/.gradle/gradle.properties" "$RUNNER_TEMP/notes/headers.txt"
+          echo "Signing material deleted."

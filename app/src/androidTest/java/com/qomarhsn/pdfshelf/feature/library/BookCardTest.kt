@@ -4,11 +4,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performLongClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.qomarhsn.pdfshelf.core.database.BookEntity
 import org.junit.Assert.assertEquals
@@ -82,7 +82,7 @@ class BookCardTest {
 
         rule.onNodeWithText("Attention").performClick()
         rule.runOnIdle { assertTrue(clicked) }
-        rule.onNodeWithText("Attention").performLongClick()
+        rule.onNodeWithText("Attention").performTouchInput { longClick() }
         rule.runOnIdle { assertTrue(longPressed) }
     }
 

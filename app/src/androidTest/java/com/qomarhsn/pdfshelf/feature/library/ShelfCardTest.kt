@@ -83,7 +83,8 @@ class ShelfCardTest {
         }
 
         // The fan caps at three covers; a fourth on the list never adds a node.
-        rule.onAllNodesWithTag("shelf-fan-cover").assertCountEquals(3)
+        // (Tags live in the unmerged tree: the clickable card merges its descendants.)
+        rule.onAllNodesWithTag("shelf-fan-cover", useUnmergedTree = true).assertCountEquals(3)
     }
 
     @Test
@@ -94,8 +95,8 @@ class ShelfCardTest {
             }
         }
 
-        rule.onAllNodesWithTag("shelf-fan-cover").assertCountEquals(0)
-        rule.onAllNodesWithTag("shelf-fan-placeholder").assertCountEquals(1)
+        rule.onAllNodesWithTag("shelf-fan-cover", useUnmergedTree = true).assertCountEquals(0)
+        rule.onAllNodesWithTag("shelf-fan-placeholder", useUnmergedTree = true).assertCountEquals(1)
         rule.onNodeWithText("+0").assertDoesNotExist()
     }
 

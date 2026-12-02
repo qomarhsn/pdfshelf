@@ -3,6 +3,7 @@ package com.qomarhsn.pdfshelf.feature.reader
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -64,7 +65,11 @@ class ReaderToolbarTest {
     fun releasingADragCommitsTheJump() {
         setState(page = 5, pageCount = 250)
 
-        rule.onNodeWithTag("toolbar").performTouchInput { swipeRight() }
+        rule.onNodeWithTag("reader-scrubber").performTouchInput {
+            down(center)
+            moveTo(centerRight - Offset(1f, 0f))
+            up()
+        }
         rule.waitForIdle()
         rule.runOnIdle {
             assertEquals("one committed jump", 1, jumps.size)
@@ -76,7 +81,7 @@ class ReaderToolbarTest {
     fun singlePageDocumentsCannotScrub() {
         setState(page = 0, pageCount = 1)
 
-        rule.onNodeWithTag("toolbar").performTouchInput { swipeRight() }
+        rule.onNodeWithTag("reader-scrubber").performTouchInput { swipeRight() }
         rule.waitForIdle()
         rule.runOnIdle { assertEquals("no jump on a one-page document", 0, jumps.size) }
     }

@@ -63,6 +63,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -614,6 +616,18 @@ internal fun ReaderToolbar(
             sliderState.value = ReaderToolbarModel.sliderValue(state.currentPage, state.pageCount)
         }
     }
+    LaunchedEffect(sliderState) {
+        // The 1.5 state-based Slider ignores onValueChangeFinished, so the release commits the
+        // jump from the drag state instead (user-approved UI batch, item 4).
+        snapshotFlow { sliderState.isDragging }.collect { dragging ->
+            if (!dragging && scrubbing != null) {
+                val page = ReaderToolbarModel.scrubPage(sliderState.value, state.pageCount)
+                sliderState.value = page.toFloat()
+                onJump(page)
+                scrubbing = null
+            }
+        }
+    }
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -635,12 +649,6 @@ internal fun ReaderToolbar(
                     state = sliderState,
                     enabled = canScrub,
                     onValueChange = { scrubbing = it },
-                    onValueChangeFinished = {
-                        val page = ReaderToolbarModel.scrubPage(sliderState.value, state.pageCount)
-                        sliderState.value = page.toFloat()
-                        onJump(page)
-                        scrubbing = null
-                    },
                     thumb = {
                         Box(
                             modifier = Modifier
@@ -651,6 +659,7 @@ internal fun ReaderToolbar(
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .testTag("reader-scrubber")
                         .semantics { contentDescription = scrubberLabel },
                 )
                 PageNumberButton(

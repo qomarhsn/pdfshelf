@@ -1,5 +1,6 @@
 package com.qomarhsn.pdfshelf.feature.books
 
+import com.qomarhsn.pdfshelf.R
 import com.qomarhsn.pdfshelf.core.datastore.BooksFilters
 import com.qomarhsn.pdfshelf.core.datastore.LibrarySort
 import com.qomarhsn.pdfshelf.core.database.BookEntity
@@ -60,4 +61,28 @@ object BookQuery {
         }
 
     private val byTitle = compareBy<BookEntity> { it.title.lowercase() }
+
+    /**
+     * True when the current results can be cleared back to the full list (user-approved UI
+     * batch, item 2): a search query or any active filter. Drives the inline "no books match"
+     * state and the back-to-clear behaviour.
+     */
+    fun hasActiveSearch(query: String, filters: BooksFilters): Boolean =
+        query.isNotBlank() || filters.hasActive
+
+    /**
+     * Which "nothing matched" headline fits the active search/filters: the query wins, then the
+     * first active toggle, then the shelf, then the tag. Callers only show the empty state when
+     * [hasActiveSearch] holds, so the generic fallback is unreachable in practice.
+     */
+    fun emptyResultHeadlineRes(query: String, filters: BooksFilters): Int = when {
+        query.isNotBlank() -> R.string.books_no_match_query
+        filters.favorites -> R.string.books_no_match_favorites
+        filters.unread -> R.string.books_no_match_unread
+        filters.inProgress -> R.string.books_no_match_in_progress
+        filters.missing -> R.string.books_no_match_missing
+        filters.categoryId != null -> R.string.books_no_match_shelf
+        filters.tagId != null -> R.string.books_no_match_tag
+        else -> R.string.books_no_match
+    }
 }

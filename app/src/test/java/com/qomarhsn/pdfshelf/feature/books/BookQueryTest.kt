@@ -1,5 +1,6 @@
 package com.qomarhsn.pdfshelf.feature.books
 
+import com.qomarhsn.pdfshelf.R
 import com.qomarhsn.pdfshelf.core.datastore.BooksFilters
 import com.qomarhsn.pdfshelf.core.datastore.LibrarySort
 import com.qomarhsn.pdfshelf.core.database.FakeDb
@@ -173,5 +174,38 @@ class BookQueryTest {
             listOf("early", "late", "fresh"),
             BookQuery.sorted(books, LibrarySort.RECENTLY_OPENED_ASC).map { it.id },
         )
+    }
+
+    @Test
+    fun `empty result headline follows the query first`() {
+        assertEquals(
+            R.string.books_no_match_query,
+            BookQuery.emptyResultHeadlineRes("kotlin", BooksFilters(favorites = true)),
+        )
+    }
+
+    @Test
+    fun `empty result headline names the first active filter`() {
+        assertEquals(R.string.books_no_match_favorites, BookQuery.emptyResultHeadlineRes("", BooksFilters(favorites = true)))
+        assertEquals(R.string.books_no_match_unread, BookQuery.emptyResultHeadlineRes("", BooksFilters(unread = true)))
+        assertEquals(
+            R.string.books_no_match_in_progress,
+            BookQuery.emptyResultHeadlineRes("", BooksFilters(inProgress = true, missing = true)),
+        )
+        assertEquals(R.string.books_no_match_missing, BookQuery.emptyResultHeadlineRes("", BooksFilters(missing = true)))
+        assertEquals(
+            R.string.books_no_match_shelf,
+            BookQuery.emptyResultHeadlineRes("", BooksFilters(categoryId = "c-essay")),
+        )
+        assertEquals(R.string.books_no_match_tag, BookQuery.emptyResultHeadlineRes("", BooksFilters(tagId = "t-folk")))
+        assertEquals(R.string.books_no_match, BookQuery.emptyResultHeadlineRes("", BooksFilters()))
+    }
+
+    @Test
+    fun `blank queries and whitespace-only queries still clear`() {
+        assertTrue(BookQuery.hasActiveSearch("kotlin", BooksFilters()))
+        assertFalse(BookQuery.hasActiveSearch("", BooksFilters()))
+        assertFalse(BookQuery.hasActiveSearch("   ", BooksFilters()))
+        assertTrue(BookQuery.hasActiveSearch("", BooksFilters(unread = true)))
     }
 }

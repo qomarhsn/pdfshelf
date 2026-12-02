@@ -63,8 +63,15 @@
 
     <!-- Books screen -->
     <string name="books_empty">Books you add appear here.</string>
-    <string name="books_no_match">No books match.</string>
-    <string name="books_clear_search">Clear search and filters</string>
+    <string name="books_no_match">No books match</string>
+    <string name="books_no_match_query">No books match \"%1$s\"</string>
+    <string name="books_no_match_favorites">No favorites yet</string>
+    <string name="books_no_match_unread">No unread books</string>
+    <string name="books_no_match_in_progress">Nothing in progress</string>
+    <string name="books_no_match_missing">No missing books</string>
+    <string name="books_no_match_shelf">No books on this shelf</string>
+    <string name="books_no_match_tag">No books with this tag</string>
+    <string name="books_no_match_hint">Try different words or clear the filters</string>
     <string name="books_search_hint">Search titles, tags, shelves</string>
     <string name="books_load_failed">The book list could not be loaded.</string>
     <string name="filter_favorites">Favorites</string>

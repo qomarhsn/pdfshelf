@@ -1,12 +1,14 @@
 package com.qomarhsn.pdfshelf.feature.books
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,8 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material.icons.outlined.ViewList
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -116,6 +120,17 @@ fun BooksScreen(
     }
 
     var sortMenuOpen by remember { mutableStateOf(false) }
+    val clearSearchAndFilters = {
+        viewModel.setQuery("")
+        viewModel.setFilters(BooksFilters())
+    }
+
+    // Back keeps its meaning (user-approved UI batch, item 2): while a search or filters are
+    // active it clears them first and only then leaves the screen.
+    BackHandler(
+        enabled = state.selection.isEmpty() && BookQuery.hasActiveSearch(state.query, state.filters),
+        onBack = clearSearchAndFilters,
+    )
 
     Scaffold(
         modifier = modifier,
@@ -224,17 +239,9 @@ fun BooksScreen(
                         .padding(contentPadding),
                 )
 
-            state.books.isEmpty() -> EmptyState(
-                message = stringResource(R.string.books_no_match),
-                actionLabel = stringResource(R.string.books_clear_search),
-                onAction = {
-                    viewModel.setQuery("")
-                    viewModel.setFilters(BooksFilters())
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(contentPadding),
-            )
+            // A search or filter with no hits keeps the screen as-is — the search field and
+            // chips stay usable and the empty message renders inline in the list area (below)
+            // instead of a separate page (user-approved UI batch, item 2).
 
             state.viewMode == LibraryViewMode.LIST -> LazyColumn(
                 modifier = Modifier
@@ -246,6 +253,9 @@ fun BooksScreen(
             ) {
                 item { SearchField(state, viewModel, Modifier.fillMaxWidth()) }
                 item { FilterChipsRow(state, viewModel) }
+                if (state.books.isEmpty() && BookQuery.hasActiveSearch(state.query, state.filters)) {
+                    item { InlineNoMatchState(query = state.query, filters = state.filters, onClear = clearSearchAndFilters) }
+                }
                 items(state.books, key = { it.id }) { book ->
                     BookListRow(
                         book = book,
@@ -270,6 +280,11 @@ fun BooksScreen(
                 }
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     FilterChipsRow(state, viewModel)
+                }
+                if (state.books.isEmpty() && BookQuery.hasActiveSearch(state.query, state.filters)) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        InlineNoMatchState(query = state.query, filters = state.filters, onClear = clearSearchAndFilters)
+                    }
                 }
                 items(state.books, key = { it.id }) { book ->
                     BookGridCard(
@@ -330,6 +345,56 @@ private fun SearchField(
         },
         modifier = modifier,
     )
+}
+
+/**
+ * The inline "no books match" state (user-approved UI batch, item 2): icon, a headline specific
+ * to the active search or filter, a one-line hint and a Clear action — shown inside the list
+ * area while the search field and chips above stay usable.
+ */
+@Composable
+internal fun InlineNoMatchState(
+    query: String,
+    filters: BooksFilters,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.SearchOff,
+            contentDescription = null, // decorative; the headline says what happened
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(32.dp),
+        )
+        Text(
+            text = noMatchHeadline(query, filters),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = stringResource(R.string.books_no_match_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(onClick = onClear) {
+            Text(text = stringResource(R.string.filter_clear))
+        }
+    }
+}
+
+@Composable
+internal fun noMatchHeadline(query: String, filters: BooksFilters): String {
+    val res = BookQuery.emptyResultHeadlineRes(query, filters)
+    return if (res == R.string.books_no_match_query) {
+        stringResource(res, query.trim())
+    } else {
+        stringResource(res)
+    }
 }
 
 @Composable

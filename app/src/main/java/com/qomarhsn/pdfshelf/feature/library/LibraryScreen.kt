@@ -36,13 +36,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -128,7 +128,9 @@ fun LibraryScreen(
     Scaffold(
         modifier = modifier,
         topBar = {
-            LargeFlexibleTopAppBar(
+            // Same compact title treatment as Books and Settings: the name sits in the bar and
+            // the content area starts with the sections directly (user-approved UI batch, item 1).
+            TopAppBar(
                 title = { Text(stringResource(R.string.nav_library)) },
                 actions = {
                     IconButton(onClick = onOpenBooks) {
@@ -153,7 +155,7 @@ fun LibraryScreen(
                         )
                     }
                 },
-                colors = TopAppBarDefaults.largeTopAppBarColors(
+                colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                 ),
             )

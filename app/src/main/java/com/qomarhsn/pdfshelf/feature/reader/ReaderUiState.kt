@@ -23,6 +23,12 @@ enum class ReaderSheet { CONTENTS, BOOKMARKS, DISPLAY, JUMP }
 /** Tabs of the contents sheet (UX screen 6): the outline, saved bookmarks, saved highlights. */
 enum class ContentsTab { CONTENTS, BOOKMARKS, HIGHLIGHTS }
 
+/**
+ * A sibling book the toolbar's prev/next buttons switch to. Null in the state means the
+ * button is disabled: no category, alone in it, or at either end of the list.
+ */
+data class SiblingBook(val bookId: String, val title: String)
+
 /** "Add to library" outcome for a document opened from outside the library (PRD F2). */
 enum class LibraryAdd { NONE, ADDING, ADDED, FAILED }
 
@@ -96,6 +102,10 @@ data class ReaderUiState(
     val wrongPassword: Boolean = false,
     /** Outcome of the last relink attempt, shown once as a snackbar (PRD F3). */
     val relinkNotice: RelinkNotice? = null,
+    /** The book before this one in the category's list order; null disables the button. */
+    val prevBook: SiblingBook? = null,
+    /** The book after this one in the category's list order; null disables the button. */
+    val nextBook: SiblingBook? = null,
 ) {
     val currentPage: Int get() = position.page
 

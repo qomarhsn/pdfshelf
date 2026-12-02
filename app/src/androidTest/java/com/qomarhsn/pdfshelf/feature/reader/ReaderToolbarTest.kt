@@ -2,11 +2,13 @@ package com.qomarhsn.pdfshelf.feature.reader
 
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,6 +21,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.qomarhsn.pdfshelf.R
 import com.qomarhsn.pdfshelf.core.database.BookmarkEntity
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
+import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,9 +31,10 @@ import org.junit.runner.RunWith
 
 /**
  * The two-row bottom panel (user-approved UI batch, item 4): page numbers around the scrubber
- * (row 1) open the "Go to page" dialog, and releasing a drag commits the jump. Row 2 holds all
- * five tools — contents, search, display, reading mode and bookmark — so every tool lives at the
- * bottom edge one-handed (the top bar keeps only back + title).
+ * (row 1) open the "Go to page" dialog, and releasing a drag commits the jump. Row 2 pins the
+ * prev/next BOOK buttons at its ends (UI-5) — visible but grey without a sibling, and a tap
+ * lands the sibling's whole toolbar state (numbers, bookmark fill, enabled ends) — and keeps
+ * the five tools between them: contents, search, display, reading mode and bookmark.
  */
 @RunWith(AndroidJUnit4::class)
 class ReaderToolbarTest {
@@ -43,18 +47,29 @@ class ReaderToolbarTest {
     private val searches = mutableListOf<Unit>()
     private val bookmarks = mutableListOf<Int>()
     private val modes = mutableListOf<ReadingMode>()
+    private val switched = mutableListOf<String>()
 
     private fun setState(page: Int, pageCount: Int, state: ReaderUiState = ReaderUiState()) {
+        setToolbar(state.copy(pageCount = pageCount, position = ReaderPosition(page, 0f)))
+    }
+
+    private fun setToolbar(
+        state: ReaderUiState,
+        onPrev: (SiblingBook) -> Unit = { switched.add(it.bookId) },
+        onNext: (SiblingBook) -> Unit = { switched.add(it.bookId) },
+    ) {
         rule.setContent {
             MaterialTheme {
                 ReaderToolbar(
-                    state = state.copy(pageCount = pageCount, position = ReaderPosition(page, 0f)),
+                    state = state,
                     jumps = remember { MutableStateFlow<ReaderJump?>(null) },
                     onOpenSheet = { sheet -> sheet?.let { sheets.add(it) } },
                     onJump = { jumps.add(it) },
                     onSearch = { searches.add(Unit) },
-                    onBookmark = { bookmarks.add(page) },
+                    onBookmark = { bookmarks.add(state.currentPage) },
                     onMode = { modes.add(it) },
+                    onPrevBook = onPrev,
+                    onNextBook = onNext,
                     bottomBand = WindowInsets(0, 0, 0, 0),
                     modifier = Modifier.testTag("toolbar"),
                 )
@@ -183,5 +198,83 @@ class ReaderToolbarTest {
         setState(page = 0, pageCount = 250, state = ReaderUiState(inLibrary = false))
 
         rule.onNodeWithContentDescription(res(R.string.cd_bookmark_add)).assertIsNotEnabled()
+    }
+
+    // ---- Prev/next book (user-approved UI-5) -----------------------------------------
+
+    @Test
+    fun prevAndNextStayVisibleButGreyWithoutSiblings() {
+        setState(page = 3, pageCount = 250)
+
+        rule.onNodeWithContentDescription(res(R.string.cd_reader_prev_book)).assertIsNotEnabled()
+        rule.onNodeWithContentDescription(res(R.string.cd_reader_next_book)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun prevAndNextFireWithTheirSiblingBook() {
+        setToolbar(
+            ReaderUiState(
+                prevBook = SiblingBook("b0", "Earlier"),
+                nextBook = SiblingBook("b2", "Later"),
+            ),
+        )
+
+        rule.onNodeWithContentDescription(res(R.string.cd_reader_next_book)).performClick()
+        rule.onNodeWithContentDescription(res(R.string.cd_reader_prev_book)).performClick()
+        rule.runOnIdle { assertEquals(listOf("b2", "b0"), switched) }
+    }
+
+    @Test
+    fun switchingLandsOnTheSiblingBookWithItsWholeToolbarState() {
+        // Harness for the navigation replace: the shell swaps the reader destination, so a
+        // fresh ViewModel state arrives. Every toolbar signal must be the sibling's — page
+        // numbers, bookmark fill and which ends are grey — not a leftover of the old book.
+        val open = ReaderUiState(
+            title = "Book one",
+            pageCount = 250,
+            pageSizes = List(250) { PdfPageSize(600, 800) },
+            position = ReaderPosition(5, 0f),
+            bookmarks = listOf(BookmarkEntity("m1", "b1", page = 5, label = null, createdAt = 0)),
+            nextBook = SiblingBook("b2", "Book two"),
+        )
+        val sibling = ReaderUiState(
+            title = "Book two",
+            pageCount = 20,
+            pageSizes = List(20) { PdfPageSize(600, 800) },
+            position = ReaderPosition(2, 0f),
+            prevBook = SiblingBook("b1", "Book one"),
+        )
+        val state = mutableStateOf(open)
+        rule.setContent {
+            MaterialTheme {
+                ReaderToolbar(
+                    state = state.value,
+                    jumps = remember { MutableStateFlow<ReaderJump?>(null) },
+                    onOpenSheet = {},
+                    onJump = {},
+                    onSearch = {},
+                    onBookmark = {},
+                    onMode = {},
+                    onPrevBook = {},
+                    onNextBook = { state.value = sibling },
+                    bottomBand = WindowInsets(0, 0, 0, 0),
+                )
+            }
+        }
+        rule.onNodeWithText("6").assertExists()
+        rule.onNodeWithText("250").assertExists()
+        rule.onNodeWithContentDescription(res(R.string.cd_bookmark_remove)).assertExists()
+        rule.onNodeWithContentDescription(res(R.string.cd_reader_prev_book)).assertIsNotEnabled()
+
+        rule.onNodeWithContentDescription(res(R.string.cd_reader_next_book)).performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithText("3").assertExists()
+        rule.onNodeWithText("20").assertExists()
+        rule.onNodeWithText("250").assertDoesNotExist()
+        rule.onNodeWithContentDescription(res(R.string.cd_bookmark_add)).assertExists()
+        rule.onNodeWithContentDescription(res(R.string.cd_bookmark_remove)).assertDoesNotExist()
+        rule.onNodeWithContentDescription(res(R.string.cd_reader_prev_book)).assertIsEnabled()
+        rule.onNodeWithContentDescription(res(R.string.cd_reader_next_book)).assertIsNotEnabled()
     }
 }

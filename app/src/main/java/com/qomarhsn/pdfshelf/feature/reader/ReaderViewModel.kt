@@ -18,6 +18,7 @@ import com.qomarhsn.pdfshelf.core.pdf.PdfSession
 import com.qomarhsn.pdfshelf.core.pdf.SearchHit
 import com.qomarhsn.pdfshelf.feature.library.AddBooksUseCase
 import com.qomarhsn.pdfshelf.feature.library.AddResult
+import com.qomarhsn.pdfshelf.feature.books.BookQuery
 import com.qomarhsn.pdfshelf.feature.library.RelinkFailure
 import com.qomarhsn.pdfshelf.feature.library.RelinkNotice
 import com.qomarhsn.pdfshelf.feature.library.RelinkResult
@@ -30,11 +31,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.flow.update
@@ -56,6 +60,11 @@ class ReaderViewModel(
     private val relinkUseCase: RelinkUseCase? = null,
     private val rendererFactory: RendererFactory = RendererFactory.Default,
     private val saveDebounceMs: Long = SAVE_DEBOUNCE_MS,
+    /**
+     * Shelf the reader was opened from (a Category screen passes its id), which pins the
+     * prev/next book lookup; other origins fall back to the book's first membership.
+     */
+    private val initialCategoryId: String? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ReaderUiState())
@@ -145,6 +154,41 @@ class ReaderViewModel(
                 .distinctUntilChanged()
                 .debounce(saveDebounceMs)
                 .collect { saveNow(it) }
+        }
+        // Prev/next book (user-approved UI-5): the neighbours of the open book within its
+        // category, ordered exactly like the Books screen (the user's current sort). The
+        // category is the route's when the book is still a member of it, else the book's
+        // first membership in the DAO's (name) order — the documented default.
+        viewModelScope.launch {
+            currentBookId
+                .filterNotNull()
+                .flatMapLatest { bookId ->
+                    combine(
+                        repository.observeCategoriesForBook(bookId),
+                        settings.settings,
+                    ) { memberships, user ->
+                        val chosen = initialCategoryId
+                            ?.takeIf { id -> memberships.any { it.id == id } }
+                            ?: memberships.firstOrNull()?.id
+                        // Only a category or sort change may restart the books flow, not an
+                        // unrelated settings write.
+                        user.librarySort to chosen
+                    }
+                        .distinctUntilChanged()
+                        .flatMapLatest { (sort, chosen) ->
+                            val books = chosen
+                                ?.let { repository.observeBooksInCategory(it) }
+                                ?: flowOf(emptyList())
+                            books.map { BookQuery.sorted(it, sort) }
+                        }
+                        .combine(currentBookId) { ordered, current ->
+                            ReaderSiblings.locate(current, ordered)
+                        }
+                }
+                .catch { emit(null to null) }
+                .collect { (prev, next) ->
+                    _state.update { it.copy(prevBook = prev, nextBook = next) }
+                }
         }
         // M8: when the system asks for memory (UI hidden, device running low) the page and tile
         // caches are dropped; visible pages keep their own bitmap references and re-render on
@@ -593,7 +637,7 @@ class ReaderViewModel(
         private fun String.toReadingMode(): ReadingMode? =
             ReadingMode.entries.firstOrNull { it.name == this }
 
-        fun factory(bookId: String?, uri: String?): ViewModelProvider.Factory = viewModelFactory {
+        fun factory(bookId: String?, uri: String?, categoryId: String? = null): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as PdfshelfApplication
                 val container = app.container
@@ -606,11 +650,13 @@ class ReaderViewModel(
                         highlights = container.database.highlightDao(),
                         engine = container.pdfEngine,
                         saf = container.safClient,
+                        categories = container.database.categoryDao(),
                     ),
                     settings = container.settingsRepository,
                     addBooks = container.addBooks,
                     appScope = container.applicationScope,
                     relinkUseCase = container.relinkUseCase,
+                    initialCategoryId = categoryId,
                 )
             }
         }

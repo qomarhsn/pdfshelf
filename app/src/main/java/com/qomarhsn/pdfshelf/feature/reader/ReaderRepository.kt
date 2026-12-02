@@ -4,6 +4,8 @@ import com.qomarhsn.pdfshelf.core.database.BookDao
 import com.qomarhsn.pdfshelf.core.database.BookEntity
 import com.qomarhsn.pdfshelf.core.database.BookmarkDao
 import com.qomarhsn.pdfshelf.core.database.BookmarkEntity
+import com.qomarhsn.pdfshelf.core.database.CategoryDao
+import com.qomarhsn.pdfshelf.core.database.CategoryEntity
 import com.qomarhsn.pdfshelf.core.database.HighlightDao
 import com.qomarhsn.pdfshelf.core.database.HighlightEntity
 import com.qomarhsn.pdfshelf.core.database.HighlightRects
@@ -13,6 +15,7 @@ import com.qomarhsn.pdfshelf.core.pdf.PageRect
 import com.qomarhsn.pdfshelf.core.pdf.PdfEngine
 import com.qomarhsn.pdfshelf.core.saf.SafGateway
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import java.util.UUID
 
 /**
@@ -26,6 +29,8 @@ class ReaderRepository(
     private val highlights: HighlightDao,
     private val engine: PdfEngine,
     private val saf: SafGateway? = null,
+    /** Shelves, for the toolbar's prev/next book lookup; null in tests that do not use it. */
+    private val categories: CategoryDao? = null,
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
@@ -101,4 +106,14 @@ class ReaderRepository(
         highlights.setNote(id, note?.trim()?.takeIf { it.isNotEmpty() })
 
     suspend fun deleteHighlight(id: String) = highlights.delete(id)
+
+    // ---- Sibling books for the toolbar's prev/next (user-approved UI-5) --------------
+
+    /** The books of one shelf, newest first (the DAO's order; re-sorted by the ViewModel). */
+    fun observeBooksInCategory(categoryId: String): Flow<List<BookEntity>> =
+        categories?.observeBooksInCategory(categoryId) ?: flowOf(emptyList())
+
+    /** The shelves a book belongs to, name order (the DAO's order). */
+    fun observeCategoriesForBook(bookId: String): Flow<List<CategoryEntity>> =
+        categories?.observeCategoriesForBook(bookId) ?: flowOf(emptyList())
 }

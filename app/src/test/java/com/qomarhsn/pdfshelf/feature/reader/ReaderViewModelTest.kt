@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
 import android.graphics.Bitmap
 import com.qomarhsn.pdfshelf.core.database.BookmarkEntity
+import com.qomarhsn.pdfshelf.core.database.BookCategoryEntity
 import com.qomarhsn.pdfshelf.core.database.FakeBookmarkDao
 import com.qomarhsn.pdfshelf.core.database.FakeBookDao
 import com.qomarhsn.pdfshelf.core.database.FakeCategoryDao
@@ -772,6 +773,133 @@ class ReaderViewModelTest {
 
         assertTrue(session.isClosed)
         assertEquals(listOf("b1" to ReaderPosition(7, 0.3f)), saved)
+    }
+
+    // ---- Prev/next book siblings (user-approved UI-5) -------------------------------
+
+    /**
+     * Shelf [id] holding books as (id, title) pairs, all added at the same instant — so the
+     * Books screen sort (ADDED_DESC, title tiebreak) orders them alphabetically.
+     */
+    private fun shelf(id: String, titles: List<Pair<String, String>>) {
+        db.categories[id] = db.newCategory(id)
+        titles.forEach { (bookId, title) ->
+            db.books[bookId] = db.newBook(bookId, title = title)
+            db.bookCategories += BookCategoryEntity(bookId, id)
+        }
+    }
+
+    /** Like [viewModel] but with shelf data wired and the route category passed. */
+    private fun siblingViewModel(bookId: String, categoryId: String?): ReaderViewModel =
+        ReaderViewModel(
+            initialBookId = bookId,
+            externalUri = null,
+            repository = ReaderRepository(
+                books = bookDao,
+                bookmarks = FakeBookmarkDao(db),
+                highlights = FakeHighlightDao(db),
+                engine = engine,
+                categories = FakeCategoryDao(db),
+                now = { now },
+            ),
+            settings = settings(),
+            addBooks = null,
+            appScope = appScope,
+            rendererFactory = { session, sizes ->
+                PageRenderer(session, sizes, FakeBitmapCache(), FakeBitmapCache())
+            },
+            initialCategoryId = categoryId,
+        ).also { vm -> store.put(vm, vm) }
+
+    @Test
+    fun `the middle book of a shelf shows both neighbours`() = runTest(dispatcher) {
+        shelf("x", listOf("a" to "Alpha", "b" to "Beta", "c" to "Gamma"))
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession())
+        val vm = siblingViewModel("b", categoryId = "x")
+        vm.awaitPhase(ReaderPhase.READY)
+        val state = vm.awaitState { it.prevBook != null && it.nextBook != null }
+        assertEquals(SiblingBook("a", "Alpha"), state.prevBook)
+        assertEquals(SiblingBook("c", "Gamma"), state.nextBook)
+    }
+
+    @Test
+    fun `the first book of a shelf has no previous`() = runTest(dispatcher) {
+        shelf("x", listOf("a" to "Alpha", "b" to "Beta", "c" to "Gamma"))
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession())
+        val vm = siblingViewModel("a", categoryId = "x")
+        val state = vm.awaitState { it.nextBook != null }
+        assertNull(state.prevBook)
+        assertEquals(SiblingBook("b", "Beta"), state.nextBook)
+    }
+
+    @Test
+    fun `the last book of a shelf has no next`() = runTest(dispatcher) {
+        shelf("x", listOf("a" to "Alpha", "b" to "Beta", "c" to "Gamma"))
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession())
+        val vm = siblingViewModel("c", categoryId = "x")
+        val state = vm.awaitState { it.prevBook != null }
+        assertEquals(SiblingBook("b", "Beta"), state.prevBook)
+        assertNull(state.nextBook)
+    }
+
+    @Test
+    fun `a book without a shelf has no siblings`() = runTest(dispatcher) {
+        book("solo")
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession())
+        val vm = siblingViewModel("solo", categoryId = null)
+        vm.awaitPhase(ReaderPhase.READY)
+        advanceUntilIdle()
+        assertNull(vm.state.value.prevBook)
+        assertNull(vm.state.value.nextBook)
+    }
+
+    @Test
+    fun `without a route shelf the first membership decides`() = runTest(dispatcher) {
+        // "b" sits in two shelves; in "aaa" it has both neighbours, in "zzz" it is the first.
+        shelf("aaa", listOf("a" to "Alpha", "b" to "Beta", "c" to "Gamma"))
+        shelf("zzz", listOf("b" to "Beta", "y" to "Yankee"))
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession())
+        val vm = siblingViewModel("b", categoryId = null)
+        val state = vm.awaitState { it.nextBook != null }
+        assertEquals("first membership in name order is aaa", SiblingBook("a", "Alpha"), state.prevBook)
+        assertEquals(SiblingBook("c", "Gamma"), state.nextBook)
+    }
+
+    @Test
+    fun `a route shelf the book still belongs to wins`() = runTest(dispatcher) {
+        shelf("aaa", listOf("a" to "Alpha", "b" to "Beta", "c" to "Gamma"))
+        shelf("zzz", listOf("b" to "Beta", "y" to "Yankee"))
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession())
+        val vm = siblingViewModel("b", categoryId = "zzz")
+        val state = vm.awaitState { it.nextBook != null }
+        assertEquals(SiblingBook("y", "Yankee"), state.nextBook)
+        assertNull(state.prevBook)
+    }
+
+    @Test
+    fun `a route shelf the book has left falls back to the first membership`() = runTest(dispatcher) {
+        shelf("aaa", listOf("a" to "Alpha", "b" to "Beta", "c" to "Gamma"))
+        shelf("zzz", listOf("b" to "Beta", "y" to "Yankee"))
+        // The reader was opened from zzz, but the book was moved out of it since.
+        db.bookCategories.remove(BookCategoryEntity("b", "zzz"))
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession())
+        val vm = siblingViewModel("b", categoryId = "zzz")
+        val state = vm.awaitState { it.nextBook != null }
+        assertEquals(SiblingBook("a", "Alpha"), state.prevBook)
+        assertEquals(SiblingBook("c", "Gamma"), state.nextBook)
+    }
+
+    @Test
+    fun `neighbours follow the user's Books sort, not the shelf insert order`() = runTest(dispatcher) {
+        shelf("x", listOf("a" to "Alpha", "b" to "Beta", "c" to "Gamma"))
+        // Alpha added earlier: ADDED_DESC shows Beta, Gamma, Alpha — so Beta is FIRST, and
+        // the fake DAO's raw order (a, b, c) would wrongly hand back Alpha as previous.
+        db.books["a"] = db.books.getValue("a").copy(addedAt = 500L)
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession())
+        val vm = siblingViewModel("b", categoryId = "x")
+        val state = vm.awaitState { it.nextBook != null }
+        assertNull(state.prevBook)
+        assertEquals(SiblingBook("c", "Gamma"), state.nextBook)
     }
 }
 

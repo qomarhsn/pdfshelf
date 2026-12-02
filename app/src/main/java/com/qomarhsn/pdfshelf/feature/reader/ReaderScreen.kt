@@ -37,6 +37,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -112,10 +114,14 @@ fun ReaderScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     coverKey: String? = null,
+    /** Shelf the reader was opened from, pinning the prev/next book lookup. */
+    categoryId: String? = null,
+    /** Replaces this reader with the sibling book ([ReaderRoute] is swapped, not stacked). */
+    onSwitchBook: (String) -> Unit = {},
 ) {
     val viewModel: ReaderViewModel = viewModel(
         key = "reader:$bookId:$uri",
-        factory = ReaderViewModel.factory(bookId, uri),
+        factory = ReaderViewModel.factory(bookId, uri, categoryId),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val renderer by viewModel.renderer.collectAsStateWithLifecycle()
@@ -258,6 +264,8 @@ fun ReaderScreen(
             onAddToLibrary = viewModel::addToLibrary,
             onSearch = viewModel::openSearch,
             onMode = viewModel::setMode,
+            onPrevBook = { sibling -> onSwitchBook(sibling.bookId) },
+            onNextBook = { sibling -> onSwitchBook(sibling.bookId) },
             onTopBarMeasured = { topBarPx = it },
             onBottomBarMeasured = { bottomBarPx = it },
             bottomBarGap = bottomBarGap,
@@ -504,6 +512,8 @@ private fun ReaderChrome(
     onAddToLibrary: () -> Unit,
     onSearch: () -> Unit,
     onMode: (ReadingMode) -> Unit,
+    onPrevBook: (SiblingBook) -> Unit,
+    onNextBook: (SiblingBook) -> Unit,
     onTopBarMeasured: (Int) -> Unit,
     onBottomBarMeasured: (Int) -> Unit,
     bottomBarGap: Dp,
@@ -560,6 +570,8 @@ private fun ReaderChrome(
                 onSearch = onSearch,
                 onBookmark = onBookmark,
                 onMode = onMode,
+                onPrevBook = onPrevBook,
+                onNextBook = onNextBook,
                 bottomBand = bottomBand,
                 modifier = Modifier.onSizeChanged { onBottomBarMeasured(it.height) },
             )
@@ -578,11 +590,14 @@ private fun ReaderChrome(
  * The bottom panel (user-approved UI batch, item 4): two compact rows hugging the screen bottom
  * with only the gesture/navigation band below them. Row 1 is the scrubber — current page left
  * (live while dragging), a small dot thumb between, total right; both numbers open the
- * "Go to page" dialog. Row 2 holds all five tools, evenly spaced so each is reachable one-handed:
- * contents, search, display settings, reading mode (a direct continuous <-> paged toggle that
- * shares [onMode] with the display panel — one source of truth) and the page bookmark (the icon
- * fills and tints while the page is bookmarked). The whole panel slides as one unit on chrome
- * toggle (reduced motion: plain fade) and is capped at 600dp on wide screens.
+ * "Go to page" dialog. Row 2 pins the prev/next BOOK buttons at its very ends (user-approved
+ * UI-5: they swap the reader for the neighbouring book of the same shelf, following the Books
+ * list order) and keeps the five tools evenly spaced between them: contents, search, display
+ * settings, reading mode (a direct continuous <-> paged toggle that shares [onMode] with the
+ * display panel — one source of truth) and the page bookmark (the icon fills and tints while
+ * the page is bookmarked). The prev/next buttons stay visible and go grey when there is no
+ * sibling (no shelf, alone in it, or at either end). The whole panel slides as one unit on
+ * chrome toggle (reduced motion: plain fade) and is capped at 600dp on wide screens.
  */
 @Composable
 internal fun ReaderToolbar(
@@ -593,6 +608,8 @@ internal fun ReaderToolbar(
     onSearch: () -> Unit,
     onBookmark: () -> Unit,
     onMode: (ReadingMode) -> Unit,
+    onPrevBook: (SiblingBook) -> Unit,
+    onNextBook: (SiblingBook) -> Unit,
     bottomBand: WindowInsets,
     modifier: Modifier = Modifier,
 ) {
@@ -687,33 +704,56 @@ internal fun ReaderToolbar(
                     onOpenSheet = onOpenSheet,
                 )
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                IconButton(onClick = { onOpenSheet(ReaderSheet.CONTENTS) }) {
-                    Icon(Icons.Outlined.Toc, contentDescription = stringResource(R.string.cd_reader_contents))
-                }
-                IconButton(onClick = onSearch) {
-                    Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.reader_search_open))
-                }
-                IconButton(onClick = { onOpenSheet(ReaderSheet.DISPLAY) }) {
-                    Icon(Icons.Outlined.FormatSize, contentDescription = stringResource(R.string.cd_reader_display))
-                }
-                val toMode = if (state.mode == ReadingMode.PAGED) ReadingMode.CONTINUOUS else ReadingMode.PAGED
-                IconButton(onClick = { onMode(toMode) }) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val prev = state.prevBook
+                val next = state.nextBook
+                IconButton(onClick = { prev?.let(onPrevBook) }, enabled = prev != null) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.MenuBook,
-                        contentDescription = stringResource(
-                            if (toMode == ReadingMode.PAGED) R.string.reader_mode_paged else R.string.reader_mode_continuous,
-                        ),
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                        contentDescription = stringResource(R.string.cd_reader_prev_book),
                     )
                 }
-                val bookmarked = state.currentBookmarked && state.inLibrary
-                IconButton(onClick = onBookmark, enabled = state.inLibrary) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { onOpenSheet(ReaderSheet.CONTENTS) }) {
+                        Icon(Icons.Outlined.Toc, contentDescription = stringResource(R.string.cd_reader_contents))
+                    }
+                    IconButton(onClick = onSearch) {
+                        Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.reader_search_open))
+                    }
+                    IconButton(onClick = { onOpenSheet(ReaderSheet.DISPLAY) }) {
+                        Icon(Icons.Outlined.FormatSize, contentDescription = stringResource(R.string.cd_reader_display))
+                    }
+                    val toMode = if (state.mode == ReadingMode.PAGED) ReadingMode.CONTINUOUS else ReadingMode.PAGED
+                    IconButton(onClick = { onMode(toMode) }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.MenuBook,
+                            contentDescription = stringResource(
+                                if (toMode == ReadingMode.PAGED) R.string.reader_mode_paged else R.string.reader_mode_continuous,
+                            ),
+                        )
+                    }
+                    val bookmarked = state.currentBookmarked && state.inLibrary
+                    IconButton(onClick = onBookmark, enabled = state.inLibrary) {
+                        Icon(
+                            imageVector = if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = stringResource(
+                                if (bookmarked) R.string.cd_bookmark_remove else R.string.cd_bookmark_add,
+                            ),
+                            tint = if (bookmarked) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                        )
+                    }
+                }
+                IconButton(onClick = { next?.let(onNextBook) }, enabled = next != null) {
                     Icon(
-                        imageVector = if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                        contentDescription = stringResource(
-                            if (bookmarked) R.string.cd_bookmark_remove else R.string.cd_bookmark_add,
-                        ),
-                        tint = if (bookmarked) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = stringResource(R.string.cd_reader_next_book),
                     )
                 }
             }

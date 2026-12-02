@@ -75,6 +75,11 @@ data class ReaderRoute(
      * opened from outside the app, which has no library cover yet.
      */
     val coverKey: String? = null,
+    /**
+     * Shelf the reader was opened from (a Category screen passes its id), pinning the
+     * toolbar's prev/next book lookup. Other origins fall back to the book's first shelf.
+     */
+    val categoryId: String? = null,
 )
 
 /**
@@ -201,7 +206,12 @@ fun PdfshelfNavShell(
                                 onBack = { navController.popBackStack() },
                                 onOpenReader = { bookId ->
                                     navController.navigate(
-                                        ReaderRoute(bookId, null, coverKey = "cover/cat/$bookId"),
+                                        ReaderRoute(
+                                            bookId,
+                                            null,
+                                            coverKey = "cover/cat/$bookId",
+                                            categoryId = route.categoryId,
+                                        ),
                                     )
                                 },
                             )
@@ -214,7 +224,15 @@ fun PdfshelfNavShell(
                                 bookId = route.bookId,
                                 uri = route.uri,
                                 coverKey = route.coverKey,
+                                categoryId = route.categoryId,
                                 onBack = { navController.popBackStack() },
+                                // Replace, not stack: the sibling's reader takes this entry's
+                                // place, so Back still leaves the reader in one step.
+                                onSwitchBook = { targetId ->
+                                    navController.navigate(ReaderRoute(targetId, null)) {
+                                        popUpTo<ReaderRoute> { inclusive = true }
+                                    }
+                                },
                             )
                         }
                     }

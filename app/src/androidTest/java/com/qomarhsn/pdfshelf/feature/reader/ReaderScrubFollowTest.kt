@@ -83,6 +83,8 @@ class ReaderScrubFollowTest {
                         onSearch = {},
                         onBookmark = {},
                         onMode = {},
+                        onPrevBook = {},
+                        onNextBook = {},
                         bottomBand = WindowInsets(0, 0, 0, 0),
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )

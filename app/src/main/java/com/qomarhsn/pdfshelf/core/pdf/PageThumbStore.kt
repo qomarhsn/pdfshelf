@@ -36,11 +36,7 @@ class FilePageThumbStore(
         return try {
             directory.mkdirs()
             val size = PageThumbFiles.scaledSize(thumb.width, thumb.height, maxEdgePx)
-            val scaled = if (size != null && (thumb.width != size.first || thumb.height != size.second)) {
-                Bitmap.createScaledBitmap(thumb, size.first, size.second, true)
-            } else {
-                thumb
-            }
+            val scaled = if (size != null) scaleToFit(thumb, maxEdgePx) else thumb
             tmp.outputStream().use { out ->
                 scaled.compress(Bitmap.CompressFormat.JPEG, jpegQuality, out)
             }

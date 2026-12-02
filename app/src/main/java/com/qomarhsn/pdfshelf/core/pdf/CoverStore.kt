@@ -4,6 +4,19 @@ import android.graphics.Bitmap
 import java.io.File
 
 /**
+ * Scale [bitmap] down so its longest edge fits [maxEdgePx]; the bitmap itself is returned
+ * unchanged when it already fits (the shared rule of the cover and page-thumb caches).
+ */
+internal fun scaleToFit(bitmap: Bitmap, maxEdgePx: Int): Bitmap {
+    val longest = maxOf(bitmap.width, bitmap.height)
+    if (longest <= maxEdgePx) return bitmap
+    val scale = maxEdgePx.toFloat() / longest
+    val width = (bitmap.width * scale).toInt().coerceAtLeast(1)
+    val height = (bitmap.height * scale).toInt().coerceAtLeast(1)
+    return Bitmap.createScaledBitmap(bitmap, width, height, true)
+}
+
+/**
  * Page-1 thumbnail cache (PRD F2: cover cached on add). Covers live in the app-private
  * files dir keyed by book id, so removing a book can remove its cover.
  */
@@ -28,7 +41,7 @@ class FileCoverStore(
         val file = fileFor(bookId)
         return try {
             directory.mkdirs()
-            val scaled = scaleDown(cover)
+            val scaled = scaleToFit(cover, maxEdgePx)
             file.outputStream().use { out ->
                 scaled.compress(Bitmap.CompressFormat.JPEG, jpegQuality, out)
             }
@@ -55,15 +68,6 @@ class FileCoverStore(
     }
 
     private fun fileFor(bookId: String) = File(directory, "$bookId.jpg")
-
-    private fun scaleDown(cover: Bitmap): Bitmap {
-        val longest = maxOf(cover.width, cover.height)
-        if (longest <= maxEdgePx) return cover
-        val scale = maxEdgePx.toFloat() / longest
-        val width = (cover.width * scale).toInt().coerceAtLeast(1)
-        val height = (cover.height * scale).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(cover, width, height, true)
-    }
 
     companion object {
         const val DEFAULT_MAX_EDGE_PX = 512

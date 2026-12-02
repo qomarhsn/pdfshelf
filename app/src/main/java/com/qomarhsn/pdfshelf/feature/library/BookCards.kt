@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,12 +37,17 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.foundation.ExperimentalFoundationApi
 import com.qomarhsn.pdfshelf.R
 import com.qomarhsn.pdfshelf.core.database.BookEntity
@@ -65,6 +72,31 @@ object ProgressStroke {
      * clamp, so the border never draws past the corner.
      */
     fun drawnFraction(fraction: Float?): Float = (fraction ?: 0f).coerceIn(0f, 1f)
+}
+
+/**
+ * Fixed geometry of the card family (user-approved UI-7): every card is image slot + title
+ * slot + footer, all fixed, so two cards of the same width always end at the same height —
+ * a one-line title is centred in its two-line slot instead of shrinking the card.
+ */
+object BookCardSlots {
+
+    /** Image slot: cover-page shape, width over height (3:4). */
+    const val IMAGE_ASPECT = 3f / 4f
+
+    /** The title slot reserves exactly two lines; a one-line title centres in it. */
+    const val TITLE_LINES = 2
+
+    /** The footer (percent / page count / missing) is exactly one line. */
+    const val META_LINES = 1
+
+    /**
+     * Height in dp of a slot that holds exactly [lines] lines of [lineHeightSp] sp: sp
+     * converts to dp through the user's font scale alone (dp = sp x fontScale), so the
+     * slot grows with 200% text instead of clipping it.
+     */
+    fun slotHeightDp(lineHeightSp: Float, lines: Int, fontScale: Float): Float =
+        lineHeightSp * fontScale * lines
 }
 
 /**
@@ -160,6 +192,49 @@ fun bookMetaLine(book: BookEntity): String =
     )
 
 /**
+ * A fixed-height slot of exactly [lines] text lines: the slot never varies, so cards in a
+ * row end level, and a shorter line is vertically centred in the room reserved for it.
+ */
+@Composable
+private fun BookCardTextSlot(
+    text: String,
+    style: TextStyle,
+    lines: Int,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+) {
+    val lineHeight: TextUnit = if (style.lineHeight.isSpecified) style.lineHeight else style.fontSize
+    val slotHeight = with(LocalDensity.current) {
+        BookCardSlots.slotHeightDp(lineHeight.value, lines, fontScale).dp
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(slotHeight),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            maxLines = lines,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** The footer line of a grid/continue card: percent read, or the page count while unopened. */
+@Composable
+private fun cardFooterLine(book: BookEntity, progress: Float?): String =
+    if (book.isMissing) {
+        stringResource(R.string.book_missing_badge)
+    } else {
+        progress?.let { percentLabel(it) } ?: bookMetaLine(book)
+    }
+
+/**
  * Grid book card (Books + Category screens, PRD F3/F4): the shared tonal card with the
  * progress border (user-approved UI-6) — cover, title centred, page count or percent below.
  * Tap opens the reader (M4); long-press enters multi-select. [coverKey] participates in the
@@ -182,15 +257,17 @@ fun BookGridCard(
         onLongClick = onLongClick,
         modifier = modifier,
     ) {
-        Box {
+        Box(modifier = Modifier.fillMaxWidth().aspectRatio(BookCardSlots.IMAGE_ASPECT)) {
             CoverImage(
                 coverPath = book.coverPath,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.72f)
+                    .fillMaxSize()
                     .alpha(if (book.isMissing) 0.45f else 1f)
                     .coverSharedElement(coverKey),
                 contentDescription = stringResource(R.string.cd_book_cover, book.title),
+                // Fit inside the fixed slot, letterboxed on the card tone — no cropping.
+                contentScale = ContentScale.Fit,
+                bitmapContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             )
             if (book.isMissing) {
                 Surface(
@@ -219,25 +296,16 @@ fun BookGridCard(
                 )
             }
         }
-        Text(
+        BookCardTextSlot(
             text = book.title,
             style = MaterialTheme.typography.titleSmall,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+            lines = BookCardSlots.TITLE_LINES,
         )
-        val secondary = if (book.isMissing) {
-            stringResource(R.string.book_missing_badge)
-        } else {
-            progress?.let { percentLabel(it) } ?: bookMetaLine(book)
-        }
-        Text(
-            text = secondary,
+        BookCardTextSlot(
+            text = cardFooterLine(book, progress),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+            lines = BookCardSlots.META_LINES,
         )
     }
 }
@@ -332,17 +400,24 @@ fun ContinueCard(
             fallbackCoverPath = book.coverPath,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.72f)
+                .aspectRatio(BookCardSlots.IMAGE_ASPECT)
                 .alpha(if (book.isMissing) 0.45f else 1f)
                 .coverSharedElement(coverKey),
             contentDescription = stringResource(R.string.cd_book_cover, book.title),
+            // Same slots as the grid card: image fits its 3:4 slot on the card tone.
+            contentScale = ContentScale.Fit,
+            bitmapContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         )
-        Text(
+        BookCardTextSlot(
             text = book.title,
             style = MaterialTheme.typography.titleSmall,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+            lines = BookCardSlots.TITLE_LINES,
+        )
+        BookCardTextSlot(
+            text = cardFooterLine(book, progress),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lines = BookCardSlots.META_LINES,
         )
     }
 }

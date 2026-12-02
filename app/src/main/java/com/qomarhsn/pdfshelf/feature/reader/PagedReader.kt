@@ -24,6 +24,7 @@ import com.qomarhsn.pdfshelf.core.pdf.PixelRegion
 import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
 import com.qomarhsn.pdfshelf.core.pdf.TileMath
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filterNotNull
 import kotlin.math.abs
@@ -68,8 +69,11 @@ fun PagedReader(
         LaunchedEffect(pagerState) {
             snapshotFlow { pagerState.settledPage }.collect { onPosition(ReaderPosition(it, 0f)) }
         }
+        // Restores and jumps (outline, bookmarks, scrubber, page dialog). collectLatest keeps a
+        // live scrubber drag smooth: newer jumps replace one still settling, and the newest one
+        // always lands exactly.
         LaunchedEffect(jumps) {
-            jumps.filterNotNull().collect { jump ->
+            jumps.filterNotNull().collectLatest { jump ->
                 pagerState.scrollToPage(jump.page)
                 onJumpConsumed()
             }

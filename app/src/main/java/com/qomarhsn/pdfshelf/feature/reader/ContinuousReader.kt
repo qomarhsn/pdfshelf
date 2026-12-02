@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.qomarhsn.pdfshelf.core.pdf.PixelRegion
 import com.qomarhsn.pdfshelf.core.pdf.TileMath
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -121,9 +122,11 @@ fun ContinuousReader(
             }
         }
 
-        // Restores and jumps (outline, bookmarks, scrubber, page dialog).
+        // Restores and jumps (outline, bookmarks, scrubber, page dialog). collectLatest keeps a
+        // live scrubber drag smooth: while one scrollToItem is still settling, newer jumps
+        // replace it instead of queueing, and the newest one always lands exactly.
         LaunchedEffect(jumps) {
-            jumps.filterNotNull().collect { jump ->
+            jumps.filterNotNull().collectLatest { jump ->
                 val itemHeight = (baseSizes.getOrNull(jump.page)?.height ?: 0) + gapPx
                 listState.scrollToItem(jump.page, ReaderGeometry.scrollOffsetPx(ReaderPosition(jump.page, jump.offset), itemHeight))
                 onJumpConsumed()

@@ -2,6 +2,7 @@ package com.qomarhsn.pdfshelf.feature.reader
 
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -18,6 +19,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.qomarhsn.pdfshelf.R
 import com.qomarhsn.pdfshelf.core.database.BookmarkEntity
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -47,6 +49,7 @@ class ReaderToolbarTest {
             MaterialTheme {
                 ReaderToolbar(
                     state = state.copy(pageCount = pageCount, position = ReaderPosition(page, 0f)),
+                    jumps = remember { MutableStateFlow<ReaderJump?>(null) },
                     onOpenSheet = { sheet -> sheet?.let { sheets.add(it) } },
                     onJump = { jumps.add(it) },
                     onSearch = { searches.add(Unit) },
@@ -61,6 +64,9 @@ class ReaderToolbarTest {
 
     private fun res(res: Int): String =
         InstrumentationRegistry.getInstrumentation().targetContext.getString(res)
+
+    private fun res(res: Int, vararg args: Any): String =
+        InstrumentationRegistry.getInstrumentation().targetContext.getString(res, *args)
 
     @Test
     fun currentAndTotalPagesSitOnTheScrubberRow() {
@@ -82,15 +88,33 @@ class ReaderToolbarTest {
     fun releasingADragCommitsTheJump() {
         setState(page = 5, pageCount = 250)
 
-        rule.onNodeWithTag("reader-scrubber").performTouchInput {
+        val slider = rule.onNodeWithTag("reader-scrubber")
+        slider.performTouchInput {
             down(center)
             moveTo(centerRight - Offset(1f, 0f))
-            up()
         }
         rule.waitForIdle()
+        // While the finger is down, the thumb must already track it (user decision, fix round 2):
+        // the dot is the thing being dragged, not a decoration that waits for release, and the
+        // number beside it names the page the pager is being driven to.
+        val track = slider.fetchSemanticsNode().boundsInRoot
+        val thumb = rule.onNodeWithTag("reader-thumb", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "thumb follows the finger mid-drag (x=${thumb.center.x} of track ${track.width})",
+            thumb.center.x > track.center.x,
+        )
+        assertTrue("the drag feeds the pager before release", jumps.isNotEmpty())
+        rule.onNodeWithContentDescription(res(R.string.reader_page_current_cd, 250, 250)).assertExists()
+
+        slider.performTouchInput { up() }
+        rule.waitForIdle()
         rule.runOnIdle {
-            assertEquals("one committed jump", 1, jumps.size)
-            assertTrue("jump inside the document (got ${jumps.first()})", jumps.first() in 0..249)
+            assertEquals(
+                "release commits the page where the thumb sits (right end of 250 pages)",
+                249,
+                jumps.last(),
+            )
         }
     }
 

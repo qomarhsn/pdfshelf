@@ -64,7 +64,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -250,6 +249,7 @@ fun ReaderScreen(
         // The chrome also frames the error states so the title and back stay in reach.
         ReaderChrome(
             state = state,
+            jumps = viewModel.jumps,
             snackbar = snackbar,
             onBack = onBack,
             onBookmark = viewModel::toggleBookmark,
@@ -495,6 +495,7 @@ internal fun paperColor(night: Boolean, trueBlack: Boolean): Color =
 @Composable
 private fun ReaderChrome(
     state: ReaderUiState,
+    jumps: StateFlow<ReaderJump?>,
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
     onBookmark: () -> Unit,
@@ -553,6 +554,7 @@ private fun ReaderChrome(
         ) {
             ReaderToolbar(
                 state = state,
+                jumps = jumps,
                 onOpenSheet = onOpenSheet,
                 onJump = onJump,
                 onSearch = onSearch,
@@ -585,6 +587,7 @@ private fun ReaderChrome(
 @Composable
 internal fun ReaderToolbar(
     state: ReaderUiState,
+    jumps: StateFlow<ReaderJump?>,
     onOpenSheet: (ReaderSheet?) -> Unit,
     onJump: (Int) -> Unit,
     onSearch: () -> Unit,
@@ -595,7 +598,11 @@ internal fun ReaderToolbar(
 ) {
     var scrubbing by remember { mutableStateOf<Float?>(null) }
     val canScrub = ReaderToolbarModel.canScrub(state.pageCount)
-    val shown = ReaderToolbarModel.scrubPage(scrubbing ?: state.currentPage.toFloat(), state.pageCount)
+    val jumping by jumps.collectAsStateWithLifecycle()
+    val shown = ReaderToolbarModel.scrubPage(
+        scrubbing ?: jumping?.page?.toFloat() ?: state.currentPage.toFloat(),
+        state.pageCount,
+    )
     val lastPage = (state.pageCount - 1).coerceAtLeast(0)
     val scrubberLabel = stringResource(R.string.cd_reader_scrubber)
     val sliderState = remember(state.pageCount) {
@@ -604,23 +611,23 @@ internal fun ReaderToolbar(
             trackRange = 0f..lastPage.toFloat(),
         )
     }
-    LaunchedEffect(state.currentPage, scrubbing) {
-        // Keep the thumb on the reported page; the commit below already moves it optimistically,
-        // so the jump never flickers the thumb back while the position flow catches up.
-        if (scrubbing == null) {
+    var pushedPage by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(state.currentPage, scrubbing, jumping) {
+        // Follow the reported page only when nothing else speaks for the thumb: mid-drag the
+        // finger owns the value, and while a jump is still in flight the pager has not landed
+        // yet, so syncing from the reported page would flicker the thumb (and label) back
+        // before the jump settles.
+        if (scrubbing == null && jumping == null) {
             sliderState.value = ReaderToolbarModel.sliderValue(state.currentPage, state.pageCount)
         }
     }
-    LaunchedEffect(sliderState) {
-        // The 1.5 state-based Slider ignores onValueChangeFinished, so the release commits the
-        // jump from the drag state instead (user-approved UI batch, item 4).
-        snapshotFlow { sliderState.isDragging }.collect { dragging ->
-            if (!dragging && scrubbing != null) {
-                val page = ReaderToolbarModel.scrubPage(sliderState.value, state.pageCount)
-                sliderState.value = page.toFloat()
-                onJump(page)
-                scrubbing = null
-            }
+    val commitScrub: () -> Unit = {
+        if (scrubbing != null) {
+            val page = ReaderToolbarModel.scrubPage(sliderState.value, state.pageCount)
+            sliderState.value = page.toFloat()
+            pushedPage = page
+            onJump(page)
+            scrubbing = null
         }
     }
     Surface(
@@ -643,11 +650,27 @@ internal fun ReaderToolbar(
                 Slider(
                     state = sliderState,
                     enabled = canScrub,
-                    onValueChange = { scrubbing = it },
+                    onValueChange = { value ->
+                        // The 1.5 state-based Slider is controlled: when onValueChange is set,
+                        // it calls the callback INSTEAD of writing state.value, so this
+                        // write-back is what makes the thumb track the finger.
+                        sliderState.value = value
+                        scrubbing = value
+                        // The page follows the thumb live: one pager jump per page step keeps a
+                        // 5,000-page drag smooth (Pdfium renders 2-3 ms/page and the render cap
+                        // keeps bitmaps bounded) while the label and content stay in agreement.
+                        val page = ReaderToolbarModel.scrubPage(value, state.pageCount)
+                        if (page != pushedPage) {
+                            pushedPage = page
+                            onJump(page)
+                        }
+                    },
+                    onValueChangeFinished = commitScrub,
                     thumb = {
                         Box(
                             modifier = Modifier
                                 .size(12.dp)
+                                .testTag("reader-thumb")
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary),
                         )

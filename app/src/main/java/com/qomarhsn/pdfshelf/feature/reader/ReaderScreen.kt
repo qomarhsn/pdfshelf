@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FormatSize
@@ -256,6 +257,7 @@ fun ReaderScreen(
             onJump = viewModel::jumpTo,
             onAddToLibrary = viewModel::addToLibrary,
             onSearch = viewModel::openSearch,
+            onMode = viewModel::setMode,
             onTopBarMeasured = { topBarPx = it },
             onBottomBarMeasured = { bottomBarPx = it },
             bottomBarGap = bottomBarGap,
@@ -484,10 +486,11 @@ internal fun paperColor(night: Boolean, trueBlack: Boolean): Color =
     if (night) Color(NightFilter.apply(NightFilter.values(trueBlack), 255, 255, 255)) else Color.White
 
 /**
- * Floating chrome: a top bar with back, title, bookmark and (for outside documents) add to
- * library, and a bottom toolbar with the page label, scrubber, contents and display. Both report
- * their laid-out height up ([onTopBarMeasured]/[onBottomBarMeasured]) so the page area can pad
- * itself out from under them; [bottomBarGap] is that toolbar height without the band.
+ * Floating chrome: a quiet top bar with back and the title (plus "Add to library" for outside
+ * documents), and a bottom toolbar that holds every reading tool — page label, scrubber, then
+ * contents, search, display, reading mode and bookmark on its second row. Both report their
+ * laid-out height up ([onTopBarMeasured]/[onBottomBarMeasured]) so the page area can pad itself
+ * out from under them; [bottomBarGap] is that toolbar height without the band.
  */
 @Composable
 private fun ReaderChrome(
@@ -499,6 +502,7 @@ private fun ReaderChrome(
     onJump: (Int) -> Unit,
     onAddToLibrary: () -> Unit,
     onSearch: () -> Unit,
+    onMode: (ReadingMode) -> Unit,
     onTopBarMeasured: (Int) -> Unit,
     onBottomBarMeasured: (Int) -> Unit,
     bottomBarGap: Dp,
@@ -514,7 +518,6 @@ private fun ReaderChrome(
             exit = if (reducedMotion) fadeOut() else fadeOut() + slideOutVertically { -it },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            val bookmarked = state.currentBookmarked && state.inLibrary
             TopAppBar(
                 modifier = Modifier.onSizeChanged { onTopBarMeasured(it.height) },
                 title = { Text(text = state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -527,32 +530,15 @@ private fun ReaderChrome(
                     }
                 },
                 actions = {
-                    if (ready) {
-                        IconButton(onClick = onSearch) {
-                            Icon(
-                                imageVector = Icons.Outlined.Search,
-                                contentDescription = stringResource(R.string.reader_search_open),
-                            )
-                        }
-                        IconButton(onClick = onBookmark, enabled = state.inLibrary) {
-                            Icon(
-                                imageVector = if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                                contentDescription = stringResource(
-                                    if (bookmarked) R.string.cd_bookmark_remove else R.string.cd_bookmark_add,
-                                ),
-                                tint = if (bookmarked) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                            )
-                        }
-                        if (!state.inLibrary) {
-                            Text(
-                                text = stringResource(R.string.reader_action_add_to_library),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clickable(enabled = state.libraryAdd != LibraryAdd.ADDING, onClick = onAddToLibrary)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                            )
-                        }
+                    if (ready && !state.inLibrary) {
+                        Text(
+                            text = stringResource(R.string.reader_action_add_to_library),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clickable(enabled = state.libraryAdd != LibraryAdd.ADDING, onClick = onAddToLibrary)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -569,6 +555,9 @@ private fun ReaderChrome(
                 state = state,
                 onOpenSheet = onOpenSheet,
                 onJump = onJump,
+                onSearch = onSearch,
+                onBookmark = onBookmark,
+                onMode = onMode,
                 bottomBand = bottomBand,
                 modifier = Modifier.onSizeChanged { onBottomBarMeasured(it.height) },
             )
@@ -587,14 +576,20 @@ private fun ReaderChrome(
  * The bottom panel (user-approved UI batch, item 4): two compact rows hugging the screen bottom
  * with only the gesture/navigation band below them. Row 1 is the scrubber — current page left
  * (live while dragging), a small dot thumb between, total right; both numbers open the
- * "Go to page" dialog. Row 2 holds the tool buttons, evenly spaced. The whole panel slides as
- * one unit on chrome toggle (reduced motion: plain fade) and is capped at 600dp on wide screens.
+ * "Go to page" dialog. Row 2 holds all five tools, evenly spaced so each is reachable one-handed:
+ * contents, search, display settings, reading mode (a direct continuous <-> paged toggle that
+ * shares [onMode] with the display panel — one source of truth) and the page bookmark (the icon
+ * fills and tints while the page is bookmarked). The whole panel slides as one unit on chrome
+ * toggle (reduced motion: plain fade) and is capped at 600dp on wide screens.
  */
 @Composable
 internal fun ReaderToolbar(
     state: ReaderUiState,
     onOpenSheet: (ReaderSheet?) -> Unit,
     onJump: (Int) -> Unit,
+    onSearch: () -> Unit,
+    onBookmark: () -> Unit,
+    onMode: (ReadingMode) -> Unit,
     bottomBand: WindowInsets,
     modifier: Modifier = Modifier,
 ) {
@@ -673,8 +668,30 @@ internal fun ReaderToolbar(
                 IconButton(onClick = { onOpenSheet(ReaderSheet.CONTENTS) }) {
                     Icon(Icons.Outlined.Toc, contentDescription = stringResource(R.string.cd_reader_contents))
                 }
+                IconButton(onClick = onSearch) {
+                    Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.reader_search_open))
+                }
                 IconButton(onClick = { onOpenSheet(ReaderSheet.DISPLAY) }) {
                     Icon(Icons.Outlined.FormatSize, contentDescription = stringResource(R.string.cd_reader_display))
+                }
+                val toMode = if (state.mode == ReadingMode.PAGED) ReadingMode.CONTINUOUS else ReadingMode.PAGED
+                IconButton(onClick = { onMode(toMode) }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.MenuBook,
+                        contentDescription = stringResource(
+                            if (toMode == ReadingMode.PAGED) R.string.reader_mode_paged else R.string.reader_mode_continuous,
+                        ),
+                    )
+                }
+                val bookmarked = state.currentBookmarked && state.inLibrary
+                IconButton(onClick = onBookmark, enabled = state.inLibrary) {
+                    Icon(
+                        imageVector = if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = stringResource(
+                            if (bookmarked) R.string.cd_bookmark_remove else R.string.cd_bookmark_add,
+                        ),
+                        tint = if (bookmarked) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                    )
                 }
             }
         }

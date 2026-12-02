@@ -28,17 +28,18 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags v[0-9]*
-UpdateCheckData: 'app/build.gradle.kts|versionCode\s*=?\s*([0-9]+)|.|pdfshelfVersionName\s*=\s*"([^"]+)"'
+# Anchor on the tracked version.properties (versionName + derived versionCode, kept in sync
+# with app/build.gradle.kts by a unit test). With AutoUpdateMode + this anchor, fdroidserver's
+# bot opens auto-update MRs here for every pushed v* tag.
+UpdateCheckData: 'version.properties|versionCode=([0-9]+)|.|versionName=([0-9]+\.[0-9]+\.[0-9]+)'
 MaintainerNotes: |-
     The Gradle release outputs five APKs (four ABI splits + universal) that all share one
     versionCode by design (major*100 + minor*10 + patch), so F-Droid builds and publishes the
     universal APK only — the output glob above pins it and the split APKs are ignored.
-    UpdateCheckData note: versionCode is computed in Gradle (versionCodeFrom) and fdroidserver
-    only regexes source files, so the versionCode regex matches once a literal
-    `versionCode = <code>` line (kept in sync by a test) exists in app/build.gradle.kts. Until
-    then `fdroid checkupdates` fails harmlessly for this app and new Build entries are added
-    manually per release (template in fdroid/README.md); with the literal in place, tags
-    v1.0.1+ are picked up automatically (AutoUpdateMode: Version with Tags takes the tag as-is).
+    UpdateCheckData anchors on version.properties at the repo root (bumped in the same commit
+    as app/build.gradle.kts and pinned by a unit test), so `fdroid checkupdates` picks up every
+    tagged release and AutoUpdateMode: Version lets the fdroidserver bot open the update MR
+    itself. fdroid/README.md keeps the manual Build-entry template as a fallback.
     The pdfium rendering lib (io.legere:pdfiumandroid) is Apache-2.0 from Maven Central; its
     prebuilt per-ABI .so files ship inside the Maven AAR (upstream sources public, pdfium
     itself BSD-3-Clause — both listed in the in-app licence registry).

@@ -64,7 +64,7 @@ jobs:
           echo "Android SDK: $SDK_DIR"
           ls "$SDK_DIR/licenses" || true
 
-      - name: Check tag against pdfshelfVersionName
+      - name: Check tag against pdfshelfVersionName and version.properties
         id: version
         run: |
           set -euo pipefail
@@ -79,8 +79,24 @@ jobs:
             echo "::error::Tag '$GITHUB_REF_NAME' does not match pdfshelfVersionName '$VERSION' in app/build.gradle.kts. Bump the version (or move the tag) so that v<version> equals the versionName exactly, then push again."
             exit 1
           fi
+          # Three-way sync: tag == pdfshelfVersionName == version.properties (the F-Droid
+          # update-check anchor; see fdroid/com.qomarhsn.pdfshelf.yml).
+          if [ ! -f version.properties ]; then
+            echo "::error::version.properties missing at the repo root (F-Droid update-check anchor)"
+            exit 1
+          fi
+          PROPS_VERSION="$(grep -Em1 '^versionName=' version.properties | cut -d= -f2)"
+          PROPS_CODE="$(grep -Em1 '^versionCode=' version.properties | cut -d= -f2)"
+          if [ "$PROPS_VERSION" != "$VERSION" ]; then
+            echo "::error::version.properties versionName '$PROPS_VERSION' does not match the release version '$VERSION'. Bump version.properties in the same commit as app/build.gradle.kts (a unit test pins them together), then push again."
+            exit 1
+          fi
           IFS='.' read -r MAJOR MINOR PATCH <<<"$VERSION"
           VERSION_CODE=$((MAJOR * 100 + MINOR * 10 + PATCH))
+          if [ "$PROPS_CODE" != "$VERSION_CODE" ]; then
+            echo "::error::version.properties versionCode '$PROPS_CODE' does not match the derived code '$VERSION_CODE' (major*100 + minor*10 + patch of '$VERSION'). Fix version.properties, then push again."
+            exit 1
+          fi
           {
             echo "version=$VERSION"
             echo "version_code=$VERSION_CODE"

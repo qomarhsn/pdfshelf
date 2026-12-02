@@ -42,16 +42,17 @@ and the [fdroidserver](https://gitlab.com/fdroid/fdroidserver) source (`checkupd
 | `output` | `app/build/outputs/apk/release/app-universal-release.apk` | The Gradle build emits 4 ABI-split APKs + universal, all sharing versionCode 100 by design. fdroidserver has no ABI-split versionCode support (their Quick Start), so F-Droid ships the universal APK only; the output glob pins it and the splits are ignored. |
 | `AutoUpdateMode: Version` | bare `Version`, no pattern | Current docs/fdroidserver: with `UpdateCheckMode: Tags`, the checked tag is used directly as `commit:` (a `v%v` pattern is only for HTTP mode). |
 | `UpdateCheckMode: Tags v[0-9]*` | tags like `v1.0.1` | The ` v[0-9]*` suffix filters to release tags only. |
-| `UpdateCheckData` | 4 regex fields against `app/build.gradle.kts` | Needed because `versionName` is a Kotlin constant (`pdfshelfVersionName = "..."`), not a quoted literal after `versionName =`, so fdroidserver's default Gradle regexes find neither the name nor the code. |
+| `UpdateCheckData` | 4 regex fields against `version.properties` (repo root) | fdroidserver only regexes source files, never Gradle code, and its versionCode regex must capture a plain integer. The tracked `version.properties` exposes `versionName` + derived `versionCode` as plain literals; a unit test pins it to `pdfshelfVersionName` in `app/build.gradle.kts`. |
 | — (absent) | `Name`, `Summary`, `Description`, `AntiFeatures`, `Binaries` | Descriptions are imported from the fastlane tree (documented best practice); no anti-feature applies; reproducible builds not attempted yet, so no `Binaries` verification. |
 
-**One caveat, spelled out in `MaintainerNotes` too:** our versionCode is *computed in Kotlin*
+**Auto-update, spelled out in `MaintainerNotes` too:** our versionCode is *computed in Kotlin*
 (`versionCodeFrom(pdfshelfVersionName)`), and fdroidserver never runs Gradle code — it only
-regexes files, and its versionCode regex must capture a plain integer. Until
-`app/build.gradle.kts` contains a literal `versionCode = <code>` line, `fdroid checkupdates`
-fails harmlessly for this app (no bot MRs; new Build entries are added by hand — template
-below). Add that literal (kept in sync by a unit test against `versionCodeFrom`) and the
-shipped `UpdateCheckData`/`AutoUpdateMode` config picks up `v1.0.1+` tags fully automatically.
+regexes files, and its versionCode regex must capture a plain integer. The tracked
+`version.properties` at the repo root gives the scanner exactly that (`versionCode=100` +
+`versionName=1.0.0` as plain literals), pinned to `pdfshelfVersionName` by a unit test
+(`VersionReferenceTest`) and verified against the pushed tag by the release workflow. With
+`AutoUpdateMode: Version`, the checkupdates bot opens the auto-update MR for every `v*` tag —
+no manual fdroiddata edits needed. The manual Build-entry template below stays as a fallback.
 
 ## Step by step
 
@@ -64,8 +65,8 @@ shipped `UpdateCheckData`/`AutoUpdateMode` config picks up `v1.0.1+` tags fully 
    `pip install --user fdroidserver`, then inside the fdroiddata checkout:
    `fdroid readmeta`, `fdroid lint com.qomarhsn.pdfshelf`,
    `fdroid rewritemeta com.qomarhsn.pdfshelf` (normalises formatting).
-   `fdroid checkupdates --allow-dirty com.qomarhsn.pdfshelf` is expected to fail until the
-   literal `versionCode` lands (see caveat above).
+   `fdroid checkupdates --allow-dirty com.qomarhsn.pdfshelf` is expected to succeed — the
+   `version.properties` anchor is in place (see above).
 5. Open a merge request against fdroiddata's `master`. The MR template asks for the
    [Inclusion Policy](https://f-droid.org/en/docs/Inclusion_Policy/) checklist and an
    "author notified / does not oppose" box — you are the author, so tick it; note the
@@ -78,9 +79,12 @@ shipped `UpdateCheckData`/`AutoUpdateMode` config picks up `v1.0.1+` tags fully 
 
 ## Future versions
 
-Each release = bump `pdfshelfVersionName` + `fastlane/metadata/android/en-US/changelogs/<code>.txt`
-+ tag `v<version>` (CI builds the GitHub release). For F-Droid, either append the next Build
-entry manually (MR to fdroiddata):
+Each release = bump `pdfshelfVersionName` **and** `version.properties` in the same commit
+(pinned together by the unit test) + `fastlane/metadata/android/en-US/changelogs/<code>.txt`
++ tag `v<version>` (CI builds the GitHub release). The pre-wired Tags +
+`AutoUpdateMode: Version` config then does the rest: the checkupdates bot generates the new
+Build entry (tag as `commit:`, versionName/versionCode from `version.properties`) and opens
+the MR. Manual fallback — append the next Build entry by hand (MR to fdroiddata):
 
 ```yaml
   - versionName: 1.0.1
@@ -90,10 +94,6 @@ entry manually (MR to fdroiddata):
       - yes
     output: app/build/outputs/apk/release/app-universal-release.apk
 ```
-
-…or add the literal `versionCode` line once (see caveat) and let the pre-wired
-Tags + `AutoUpdateMode: Version` config do it: the checkupdates bot generates the new Build
-entry (tag as `commit:`, versionName/versionCode from `UpdateCheckData`) and opens the MR.
 
 ## Why PDFshelf qualifies (concrete facts)
 

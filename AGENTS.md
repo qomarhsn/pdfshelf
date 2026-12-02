@@ -88,7 +88,8 @@ pinned by unit tests).
 - Verify every release APK: `apksigner verify --verbose --print-certs` (cert must NOT be
   CN=Android Debug), `zipalign -c -P 16 4`, `aapt2 dump badging` (versionCode/versionName) and
   `aapt2 dump permissions` (only the AndroidX dynamic-receiver permission).
-- Release checklist: (1) bump `pdfshelfVersionName` and write
+- Release checklist: (1) bump `pdfshelfVersionName` AND `version.properties` (versionCode
+  derives from versionName; both pinned by test) and write
   `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`; (2) all gates green locally
   (`./gradlew assembleDebug testDebugUnitTest lintDebug`, connected suite for reader/library
   changes); (3) fastlane tree still valid (descriptions, changelog, screenshots); (4) a human

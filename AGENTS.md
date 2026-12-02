@@ -72,6 +72,8 @@ pinned by unit tests).
 
 - `./gradlew assembleDebug testDebugUnitTest lintDebug`; device suite
   `connectedDebugAndroidTest`; release build `assembleRelease`.
+- Automated releases: pushing a `v*` tag runs `.github/workflows/release.yml`, which builds,
+  verifies and publishes the GitHub release (see the release checklist below).
 - Packaging: ABI splits `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` + a universal APK, all
   sharing one versionCode (sideloaded, not store-diffed; F-Droid builds from source).
 - Versioning: `pdfshelfVersionName` in `app/build.gradle.kts` is the single source; versionCode
@@ -87,11 +89,14 @@ pinned by unit tests).
   CN=Android Debug), `zipalign -c -P 16 4`, `aapt2 dump badging` (versionCode/versionName) and
   `aapt2 dump permissions` (only the AndroidX dynamic-receiver permission).
 - Release checklist: (1) bump `pdfshelfVersionName` and write
-  `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`; (2) all gates green, connected
-  suite for reader/library changes; (3) `assembleRelease` with the real signing properties and
-  verify every APK as above; (4) fastlane tree still valid (descriptions, changelog,
-  screenshots); (5) a human attaches the per-ABI + universal APKs from
-  `app/build/outputs/apk/release/` to the GitHub release — agents never push or tag.
+  `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`; (2) all gates green locally
+  (`./gradlew assembleDebug testDebugUnitTest lintDebug`, connected suite for reader/library
+  changes); (3) fastlane tree still valid (descriptions, changelog, screenshots); (4) a human
+  creates and pushes the `v*` tag — CI (`.github/workflows/release.yml`) then builds the APKs,
+  runs the same APK verification as above and publishes the GitHub release automatically. CI
+  needs seven repo secrets (names only — values never in the repo or logs):
+  PDFSHELF_KEYSTORE_BASE64, PDFSHELF_KEYSTORE_PASSWORD, PDFSHELF_KEY_ALIAS,
+  PDFSHELF_KEY_PASSWORD, AI_API_BASE, AI_API_KEY, AI_MODELS. Agents never push or tag.
 - Hotfixes: branch nothing; fix on `main`, bump the PATCH digit, run the full checklist. If a
   hotfix needs a schema or backup-format change, stop and write the migration plan into `.plan/`
   first (Room migrations are tested from v1; backup JSON is forward-tolerant but versioned).

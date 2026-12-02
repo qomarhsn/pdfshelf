@@ -224,7 +224,9 @@ class LibraryViewModel(
 
     companion object {
         const val CONTINUE_ROW_LIMIT = 12
-        const val SHELF_COVER_COUNT = 3
+
+        /** Covers fed to a shelf card: 5 shown plus one spare so the "+N" chip never lies. */
+        const val SHELF_COVER_COUNT = 6
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {

@@ -44,6 +44,9 @@
     <string name="shelf_create_title">New shelf</string>
     <string name="shelf_create_sub_title">New sub-shelf</string>
     <string name="shelf_name_field">Shelf name</string>
+    <!-- Number-only count badge on shelf cards; digits need no translation. -->
+    <string name="shelf_badge_count" translatable="false">%1$d</string>
+    <string name="shelf_badge_more" translatable="false">+%1$d</string>
 
     <!-- Shelves -->
     <string name="shelf_action_new_subshelf">New sub-shelf</string>

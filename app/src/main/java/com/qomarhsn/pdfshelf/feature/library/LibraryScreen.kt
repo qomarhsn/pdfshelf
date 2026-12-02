@@ -2,7 +2,7 @@ package com.qomarhsn.pdfshelf.feature.library
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -41,6 +42,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -52,9 +54,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -329,16 +336,11 @@ private fun LazyGridScope.gridShelfSections(
             )
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(state.recentlyOpened, key = { it.id }) { book ->
-                    ContinueCard(
-                        book = book,
-                        onClick = { onOpenBook(book.id) },
-                        onLongClick = { onOpenBookLongPress(book.id) },
-                        coverKey = "cover/lib/${book.id}",
-                    )
-                }
-            }
+            ContinueSectionCard(
+                books = state.recentlyOpened,
+                onOpenBook = onOpenBook,
+                onOpenBookLongPress = onOpenBookLongPress,
+            )
         }
     }
 
@@ -360,7 +362,7 @@ private fun LazyGridScope.gridShelfSections(
         }
     } else {
         items(state.roots, key = { it.id }) { category ->
-            ShelfTile(
+            ShelfCard(
                 category = category,
                 bookCount = state.bookCounts[category.id] ?: 0,
                 covers = state.coversByCategory[category.id].orEmpty(),
@@ -385,16 +387,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.listShelfSections(
             )
         }
         item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(state.recentlyOpened, key = { it.id }) { book ->
-                    ContinueCard(
-                        book = book,
-                        onClick = { onOpenBook(book.id) },
-                        onLongClick = { onOpenBookLongPress(book.id) },
-                        coverKey = "cover/lib/${book.id}",
-                    )
-                }
-            }
+            ContinueSectionCard(
+                books = state.recentlyOpened,
+                onOpenBook = onOpenBook,
+                onOpenBookLongPress = onOpenBookLongPress,
+            )
         }
     }
 
@@ -416,7 +413,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.listShelfSections(
         }
     } else {
         items(state.roots, key = { it.id }) { category ->
-            ShelfRow(
+            ShelfCardRow(
                 category = category,
                 bookCount = state.bookCounts[category.id] ?: 0,
                 covers = state.coversByCategory[category.id].orEmpty(),
@@ -426,71 +423,221 @@ private fun androidx.compose.foundation.lazy.LazyListScope.listShelfSections(
     }
 }
 
+/** Corner radius shared by every tonal container card on Library home. */
+private val LibraryCardShape = RoundedCornerShape(16.dp)
+
+/** Covers a shelf card shows before the "+N" chip takes over. */
+private const val MaxShelfCardCovers = 5
+
+/**
+ * A shelf as a quiet tonal container (user-approved UI batch, item 3): its books' covers in a
+ * clipped row, the name centred below, and a number-only count badge on the card's top-left
+ * corner. The old "N books" line is gone — the badge (read as "N books" by TalkBack) carries
+ * the count. The whole card is the tap target, well past 48dp.
+ */
 @Composable
-private fun ShelfTile(
+internal fun ShelfCard(
     category: CategoryEntity,
     bookCount: Int,
     covers: List<String>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        FannedCovers(covers = covers, modifier = Modifier.fillMaxWidth().height(136.dp))
-        Text(
-            text = category.name,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = shelfCountLabel(bookCount),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Box(modifier = modifier) {
+        Surface(
+            onClick = onClick,
+            shape = LibraryCardShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CoversRow(
+                    covers = covers,
+                    extraCount = bookCount,
+                    height = 96.dp,
+                )
+                Text(
+                    text = category.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        ShelfCountBadge(
+            count = bookCount,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp),
         )
     }
 }
 
+/** Dense list variant of [ShelfCard]: full-width tonal card, covers left, name beside them. */
 @Composable
-private fun ShelfRow(
+internal fun ShelfCardRow(
     category: CategoryEntity,
     bookCount: Int,
     covers: List<String>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    Box(modifier = modifier.fillMaxWidth()) {
+        Surface(
+            onClick = onClick,
+            shape = LibraryCardShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CoversRow(
+                    covers = covers,
+                    extraCount = bookCount,
+                    height = 56.dp,
+                )
+                Text(
+                    text = category.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        ShelfCountBadge(
+            count = bookCount,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp),
+        )
+    }
+}
+
+/**
+ * The books of a shelf shown as clipped, rounded covers; past [MaxShelfCardCovers] a "+N" chip
+ * (from the true book count) closes the row. Without covers the shelf shows one quiet book glyph.
+ */
+@Composable
+private fun CoversRow(
+    covers: List<String>,
+    extraCount: Int,
+    height: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val shown = covers.take(MaxShelfCardCovers)
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FannedCovers(covers = covers, modifier = Modifier.size(width = 64.dp, height = 48.dp))
-        Column {
-            Text(
-                text = category.name,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        if (shown.isEmpty()) {
+            CoverImage(
+                coverPath = null,
+                modifier = Modifier
+                    .height(height)
+                    .aspectRatio(0.72f)
+                    .clip(RoundedCornerShape(6.dp)),
             )
-            Text(
-                text = shelfCountLabel(bookCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        } else {
+            shown.forEach { path ->
+                CoverImage(
+                    coverPath = path,
+                    modifier = Modifier
+                        .height(height)
+                        .aspectRatio(0.72f)
+                        .clip(RoundedCornerShape(6.dp)),
+                )
+            }
+        }
+        if (extraCount > shown.size) {
+            Box(
+                modifier = Modifier
+                    .height(height)
+                    .width(height * 0.55f)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.shelf_badge_more, extraCount - shown.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
 
+/**
+ * The count badge on a tonal card: number only, in a small rounded container a step stronger
+ * than the card (surfaceContainerHigh on surfaceContainerLow — tonal roles only, so dark,
+ * AMOLED and dynamic color all adapt; onSurfaceVariant keeps AA contrast on it).
+ */
 @Composable
-private fun shelfCountLabel(count: Int): String =
-    pluralStringResource(R.plurals.shelf_books, count, count)
+internal fun ShelfCountBadge(count: Int, modifier: Modifier = Modifier) {
+    val countLabel = pluralStringResource(R.plurals.shelf_books, count, count)
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.semantics { contentDescription = countLabel },
+    ) {
+        Text(
+            text = stringResource(R.string.shelf_badge_count, count),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+    }
+}
+
+/** The "Continue reading" carousel inside the same tonal card treatment, with its count badge. */
+@Composable
+private fun ContinueSectionCard(
+    books: List<BookEntity>,
+    onOpenBook: (String) -> Unit,
+    onOpenBookLongPress: (String) -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = LibraryCardShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(books, key = { it.id }) { book ->
+                    ContinueCard(
+                        book = book,
+                        onClick = { onOpenBook(book.id) },
+                        onLongClick = { onOpenBookLongPress(book.id) },
+                        coverKey = "cover/lib/${book.id}",
+                    )
+                }
+            }
+        }
+        ShelfCountBadge(
+            count = books.size,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp),
+        )
+    }
+}
 
 @Composable
 private fun LibrarySkeleton(contentPadding: PaddingValues) {

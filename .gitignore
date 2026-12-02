@@ -17,6 +17,10 @@ captures/
 *.keystore
 keystore.properties
 
+# Local agent/editor config
+opencode.json
+.opencode/
+
 # OS
 .DS_Store
 Thumbs.db

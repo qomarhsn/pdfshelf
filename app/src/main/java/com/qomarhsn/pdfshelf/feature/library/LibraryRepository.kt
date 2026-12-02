@@ -9,17 +9,20 @@ import com.qomarhsn.pdfshelf.core.database.CategoryEntity
 import com.qomarhsn.pdfshelf.core.database.TagDao
 import com.qomarhsn.pdfshelf.core.database.TagEntity
 import com.qomarhsn.pdfshelf.core.pdf.CoverStore
+import com.qomarhsn.pdfshelf.core.pdf.PageThumbStore
 import kotlinx.coroutines.flow.Flow
 
 /**
  * Book, tag, favourite and membership operations (PRD F2/F3). Books are linked, never copied:
- * removing one from the library only drops the row and its cached cover.
+ * removing one from the library only drops the row and its cached cover and page thumb.
  */
 class LibraryRepository(
     private val books: BookDao,
     private val categories: CategoryDao,
     private val tags: TagDao,
     private val covers: CoverStore,
+    /** Current-page thumb cache (user-approved UI-6); null in tests that do not use it. */
+    private val pageThumbs: PageThumbStore? = null,
 ) {
 
     // ---- Observers ---------------------------------------------------------
@@ -59,9 +62,10 @@ class LibraryRepository(
 
     suspend fun insert(book: BookEntity) = books.insert(book)
 
-    /** Remove from the library (the PDF file itself is never touched), cover cache included. */
+    /** Remove from the library (the PDF file itself is never touched), caches included. */
     suspend fun remove(bookId: String) {
         covers.delete(bookId)
+        pageThumbs?.delete(bookId)
         books.delete(bookId)
     }
 

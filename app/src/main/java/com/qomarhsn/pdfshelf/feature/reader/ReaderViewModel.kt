@@ -14,6 +14,8 @@ import com.qomarhsn.pdfshelf.core.common.MemoryPressure
 import com.qomarhsn.pdfshelf.core.datastore.ReadingMode
 import com.qomarhsn.pdfshelf.core.datastore.SettingsRepository
 import com.qomarhsn.pdfshelf.core.pdf.OpenOutcome
+import com.qomarhsn.pdfshelf.core.pdf.PageThumbFiles
+import com.qomarhsn.pdfshelf.core.pdf.PageThumbStore
 import com.qomarhsn.pdfshelf.core.pdf.PdfSession
 import com.qomarhsn.pdfshelf.core.pdf.SearchHit
 import com.qomarhsn.pdfshelf.feature.library.AddBooksUseCase
@@ -43,6 +45,8 @@ import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * Reader screen state (PRD F5, F8, F9). Owns the open [PdfSession] and its renderer, restores
@@ -65,6 +69,8 @@ class ReaderViewModel(
      * prev/next book lookup; other origins fall back to the book's first membership.
      */
     private val initialCategoryId: String? = null,
+    /** Current-page thumb cache (user-approved UI-6); null in tests that do not use it. */
+    private val pageThumbs: PageThumbStore? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ReaderUiState())
@@ -324,10 +330,43 @@ class ReaderViewModel(
         appScope.launch { repository.savePosition(bookId, position) }
     }
 
+    // ---- Page thumbnails (user-approved UI-6) ----------------------------------------
+
+    private var thumbJob: Job? = null
+
+    /**
+     * Coalesced thumb refresh: a new render cancels the previous one, and the whole thing only
+     * runs when a position is persisted (debounced), never per page flip. The card falls back
+     * to the cover while the file is missing.
+     */
+    private fun scheduleThumbRender(bookId: String, position: ReaderPosition) {
+        val store = pageThumbs ?: return
+        val open = session ?: return
+        thumbJob?.cancel()
+        thumbJob = viewModelScope.launch {
+            renderThumb(open, store, bookId, position)
+        }
+    }
+
+    private suspend fun renderThumb(open: PdfSession, store: PageThumbStore, bookId: String, position: ReaderPosition) {
+        try {
+            val size = _state.value.pageSizes.getOrNull(position.page) ?: return
+            val bounds = PageThumbFiles.scaledSize(size.widthPt, size.heightPt, store.maxEdgePx) ?: return
+            val bitmap = open.render(position.page, bounds.first, bounds.second)
+            store.save(bookId, bitmap)
+            bitmap.recycle()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The thumb is decoration; the library card keeps showing the cover.
+        }
+    }
+
     private suspend fun saveNow(position: ReaderPosition) {
         val bookId = currentBookId.value ?: return
         lastSaved = position
         repository.savePosition(bookId, position)
+        scheduleThumbRender(bookId, position)
     }
 
     fun jumpTo(page: Int) = jumpTo(page, 0f)
@@ -617,7 +656,20 @@ class ReaderViewModel(
         _renderer.value?.clear()
         _renderer.value = null
         if (open != null) {
-            appScope.launch { open.close() }
+            val bookId = currentBookId.value
+            val position = pendingSave.value ?: lastSaved
+            val store = pageThumbs
+            appScope.launch {
+                // The thumb renders before the close in the same coroutine, so it can never
+                // touch a closed session; a failure just skips the refresh.
+                try {
+                    if (bookId != null && store != null && position != null) {
+                        renderThumb(open, store, bookId, position)
+                    }
+                } finally {
+                    withContext(NonCancellable) { open.close() }
+                }
+            }
         }
     }
 
@@ -657,6 +709,7 @@ class ReaderViewModel(
                     appScope = container.applicationScope,
                     relinkUseCase = container.relinkUseCase,
                     initialCategoryId = categoryId,
+                    pageThumbs = container.pageThumbStore,
                 )
             }
         }

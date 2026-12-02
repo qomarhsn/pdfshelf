@@ -6,6 +6,7 @@ import androidx.room.withTransaction
 import com.qomarhsn.pdfshelf.core.datastore.SettingsRepository
 import com.qomarhsn.pdfshelf.core.database.PdfshelfDatabase
 import com.qomarhsn.pdfshelf.core.pdf.FileCoverStore
+import com.qomarhsn.pdfshelf.core.pdf.FilePageThumbStore
 import com.qomarhsn.pdfshelf.core.pdf.PdfEngine
 import com.qomarhsn.pdfshelf.core.pdf.PdfiumInspector
 import com.qomarhsn.pdfshelf.core.pdf.PdfiumEngine
@@ -49,6 +50,11 @@ class AppContainer(context: Context) {
         FileCoverStore(File(appContext.filesDir, "covers"))
     }
 
+    /** Current-page thumbs beside the cover cache (user-approved UI-6). */
+    val pageThumbStore: FilePageThumbStore by lazy {
+        FilePageThumbStore(File(appContext.filesDir, "page-thumbs"))
+    }
+
     val safClient: SafClient by lazy { SafClient(appContext.contentResolver) }
 
     val pdfInspector: PdfiumInspector by lazy { PdfiumInspector(appContext.contentResolver) }
@@ -56,7 +62,7 @@ class AppContainer(context: Context) {
     val fingerprinter: SafFingerprinter by lazy { SafFingerprinter(safClient) }
 
     val libraryRepository: LibraryRepository by lazy {
-        LibraryRepository(database.bookDao(), database.categoryDao(), database.tagDao(), coverStore)
+        LibraryRepository(database.bookDao(), database.categoryDao(), database.tagDao(), coverStore, pageThumbStore)
     }
 
     val categoryRepository: CategoryRepository by lazy {
@@ -93,6 +99,7 @@ class AppContainer(context: Context) {
             pdf = pdfInspector,
             library = libraryRepository,
             covers = coverStore,
+            pageThumbs = pageThumbStore,
         )
     }
 

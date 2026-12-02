@@ -1,6 +1,7 @@
 package com.qomarhsn.pdfshelf.feature.library
 
 import com.qomarhsn.pdfshelf.core.pdf.CoverStore
+import com.qomarhsn.pdfshelf.core.pdf.PageThumbStore
 import com.qomarhsn.pdfshelf.core.pdf.PdfInspector
 import com.qomarhsn.pdfshelf.core.saf.Fingerprinter
 import com.qomarhsn.pdfshelf.core.saf.SafGateway
@@ -30,7 +31,9 @@ sealed interface RelinkResult {
  * Reattach a missing book to its file (PRD F3): the fingerprint of the picked file must match
  * the one stored on the book, so a wrong pick cannot silently swap one PDF for another. The
  * grant is persisted and the record keeps every shelf, tag, position, bookmark and highlight;
- * a cover is drawn again only when the local cache has none.
+ * a cover is drawn again only when the local cache has none. A cached current-page thumb
+ * belongs to the old file, so it is dropped and the card falls back to the cover until the
+ * next read (user-approved UI-6).
  */
 class RelinkUseCase(
     private val saf: SafGateway,
@@ -39,6 +42,7 @@ class RelinkUseCase(
     private val library: LibraryRepository,
     private val covers: CoverStore,
     private val coverWidthPx: Int = 480,
+    private val pageThumbs: PageThumbStore? = null,
 ) {
 
     fun needsRelink(book: com.qomarhsn.pdfshelf.core.database.BookEntity): Boolean =
@@ -57,6 +61,7 @@ class RelinkUseCase(
             return RelinkResult.Rejected(RelinkFailure.ALREADY_IN_LIBRARY)
         }
         val coverPath = book.coverPath ?: pdf.renderCover(uri, coverWidthPx)?.let { covers.save(bookId, it) }
+        pageThumbs?.delete(bookId)
         library.update(book.copy(uri = uri, treeUri = null, isMissing = false, coverPath = coverPath))
         return RelinkResult.Relinked
     }

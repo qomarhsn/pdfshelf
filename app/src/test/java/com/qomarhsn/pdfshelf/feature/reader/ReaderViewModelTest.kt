@@ -18,6 +18,7 @@ import com.qomarhsn.pdfshelf.core.datastore.SettingsRepository
 import com.qomarhsn.pdfshelf.core.pdf.CoverStore
 import com.qomarhsn.pdfshelf.core.pdf.OpenOutcome
 import com.qomarhsn.pdfshelf.core.pdf.PageRect
+import com.qomarhsn.pdfshelf.core.pdf.PageThumbStore
 import com.qomarhsn.pdfshelf.core.pdf.PdfInspection
 import com.qomarhsn.pdfshelf.core.pdf.PdfInspector
 import com.qomarhsn.pdfshelf.core.pdf.PdfOutlineEntry
@@ -129,6 +130,7 @@ class ReaderViewModelTest {
         bookId: String?,
         uri: String? = null,
         relink: RelinkUseCase? = null,
+        thumbs: PageThumbStore? = null,
     ): ReaderViewModel =
         ReaderViewModel(
             initialBookId = bookId,
@@ -139,6 +141,7 @@ class ReaderViewModelTest {
             appScope = appScope,
             relinkUseCase = relink,
             rendererFactory = { session, sizes -> PageRenderer(session, sizes, FakeBitmapCache(), FakeBitmapCache()) },
+            pageThumbs = thumbs,
         ).also { vm -> store.put(vm, vm) }
 
     /** A relink use case over the fakes, keyed by uri: the fingerprint a pick resolves to. */
@@ -292,6 +295,42 @@ class ReaderViewModelTest {
         runCurrent()
         assertEquals(listOf("b1" to ReaderPosition(2, 0.6f)), saved)
         assertEquals(ReaderPosition(2, 0.6f), db.books.getValue("b1").let { ReaderPosition(it.lastPage, it.lastOffset) })
+    }
+
+    @Test
+    fun `the debounced position save refreshes the current page thumb`() = runTest(dispatcher) {
+        book("b1", lastPage = 3)
+        val session = FakePdfSession(sizeList = List(20) { PdfPageSize(600, 800) })
+        engine.outcomes += OpenOutcome.Opened(session)
+        val thumbs = FakePageThumbStore()
+        val vm = viewModel("b1", thumbs = thumbs)
+        vm.awaitPhase(ReaderPhase.READY)
+        runCurrent()
+        assertEquals("opening alone draws no thumb", 0, thumbs.saves.size)
+
+        vm.updatePosition(ReaderPosition(7, 0f))
+        advanceTimeBy(1_200)
+        runCurrent()
+
+        assertEquals(listOf("b1"), thumbs.saves)
+        assertEquals("the saved page was rendered", listOf(7), session.renders)
+
+        store.clear() // runs onCleared: the close-path render must not touch a closed session
+        runCurrent()
+        assertTrue("session closed", session.isClosed)
+    }
+
+    @Test
+    fun `a reader without the thumb store skips the render`() = runTest(dispatcher) {
+        book("b1")
+        val session = FakePdfSession()
+        engine.outcomes += OpenOutcome.Opened(session)
+        val vm = viewModel("b1", thumbs = null)
+        vm.awaitPhase(ReaderPhase.READY)
+        vm.updatePosition(ReaderPosition(5, 0f))
+        advanceTimeBy(1_200)
+        runCurrent()
+        assertEquals("no store, no render", 0, session.renders.size)
     }
 
     @Test
@@ -930,4 +969,23 @@ private class ReaderRelinkCovers : CoverStore {
     override fun load(path: String): Bitmap? = null
 
     override fun delete(bookId: String) = Unit
+}
+
+/** Records thumb writes without touching bitmap pixels (the stubbed jar has none). */
+private class FakePageThumbStore : PageThumbStore {
+    override val maxEdgePx: Int = 480
+
+    val saves = mutableListOf<String>()
+    val deleted = mutableListOf<String>()
+
+    override fun pathFor(bookId: String): String = "page-thumbs/$bookId.jpg"
+
+    override fun save(bookId: String, thumb: Bitmap): String? {
+        saves += bookId
+        return pathFor(bookId)
+    }
+
+    override fun delete(bookId: String) {
+        deleted += bookId
+    }
 }

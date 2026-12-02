@@ -4,7 +4,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -57,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -76,6 +76,7 @@ import com.qomarhsn.pdfshelf.core.ui.CoverImage
 import com.qomarhsn.pdfshelf.core.ui.EmptyState
 import com.qomarhsn.pdfshelf.core.ui.ErrorState
 import com.qomarhsn.pdfshelf.core.ui.SkeletonBox
+import com.qomarhsn.pdfshelf.core.pdf.PageThumbFiles
 import com.qomarhsn.pdfshelf.core.ui.TextInputDialog
 
 /**
@@ -426,17 +427,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.listShelfSections(
     }
 }
 
-/** Corner radius shared by every tonal container card on Library home. */
-private val LibraryCardShape = RoundedCornerShape(16.dp)
-
 /** Covers a shelf fan shows before the "+N" chip takes over (UX.md: up to 3 fanned covers). */
 private const val FanCoverCount = 3
 
-/** How far each fan cover leans (degrees), the pre-UI4 tile values. */
-private const val FanRotationDegrees = 7f
-
 /** Books look: cover width as a share of its height. */
 private const val FanCoverAspect = 0.72f
+
+/** How far each fan cover leans (degrees), the pre-UI4 tile values. */
+private const val FanRotationDegrees = 7f
 
 /**
  * A shelf as a quiet tonal container: its books fanned like loose papers centred above the
@@ -454,7 +452,7 @@ internal fun ShelfCard(
     Box(modifier = modifier) {
         Surface(
             onClick = onClick,
-            shape = LibraryCardShape,
+            shape = BookCardShape,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -496,7 +494,7 @@ internal fun ShelfCardRow(
     Box(modifier = modifier.fillMaxWidth()) {
         Surface(
             onClick = onClick,
-            shape = LibraryCardShape,
+            shape = BookCardShape,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -542,7 +540,7 @@ private fun ShelfFan(
 ) {
     val coverWidth = height * FanCoverAspect
     val spread = height * 0.2f
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .width(coverWidth + spread * 2)
             .height(height),
@@ -627,39 +625,34 @@ internal fun ShelfCountBadge(count: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** The "Continue reading" carousel inside the same tonal card treatment, with its count badge. */
+/**
+ * "Continue reading": one tonal progress card per book, directly on the background — the old
+ * single wrapper card and its count badge retired with it (UX anti-slop: no card inside card).
+ * Each card shows the page the reader last stopped on and the progress in its border.
+ */
 @Composable
 private fun ContinueSectionCard(
     books: List<BookEntity>,
     onOpenBook: (String) -> Unit,
     onOpenBookLongPress: (String) -> Unit,
 ) {
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Surface(
-            shape = LibraryCardShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(books, key = { it.id }) { book ->
-                    ContinueCard(
-                        book = book,
-                        onClick = { onOpenBook(book.id) },
-                        onLongClick = { onOpenBookLongPress(book.id) },
-                        coverKey = "cover/lib/${book.id}",
-                    )
-                }
+    val context = LocalContext.current
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(books, key = { it.id }) { book ->
+            val thumbPath = remember(book.id) {
+                PageThumbFiles.fileFor(context.filesDir, book.id).absolutePath
             }
+            ContinueCard(
+                book = book,
+                pageThumbPath = thumbPath,
+                onClick = { onOpenBook(book.id) },
+                onLongClick = { onOpenBookLongPress(book.id) },
+                coverKey = "cover/lib/${book.id}",
+            )
         }
-        ShelfCountBadge(
-            count = books.size,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(8.dp),
-        )
     }
 }
 

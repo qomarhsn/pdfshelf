@@ -44,9 +44,10 @@
     <string name="shelf_create_title">New shelf</string>
     <string name="shelf_create_sub_title">New sub-shelf</string>
     <string name="shelf_name_field">Shelf name</string>
-    <!-- Number-only count badge on shelf cards; digits need no translation. -->
-    <string name="shelf_badge_count" translatable="false">%1$d</string>
+    <!-- Number-only overflow chip on a shelf fan; digits need no translation. -->
     <string name="shelf_badge_more" translatable="false">+%1$d</string>
+    <!-- Quiet hint on an empty shelf card. -->
+    <string name="shelf_empty_no_books">No books</string>
 
     <!-- Shelves -->
     <string name="shelf_action_new_subshelf">New sub-shelf</string>

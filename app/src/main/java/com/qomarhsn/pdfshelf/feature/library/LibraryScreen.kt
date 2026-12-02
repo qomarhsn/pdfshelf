@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.ViewList
@@ -437,9 +439,17 @@ private const val FanCoverAspect = 0.72f
 private const val FanRotationDegrees = 7f
 
 /**
+ * Fan height of the grid shelf card (user-approved UI-7): tall enough for a proper shelf
+ * presence, and with the card's 16dp padding it leaves a visually equal ~16dp gap on every
+ * side at the grid's adaptive column width.
+ */
+private val ShelfFanHeight = 112.dp
+
+/**
  * A shelf as a quiet tonal container: its books fanned like loose papers centred above the
- * name, and a number-only count badge on the card's top-left corner (read as "N books" by
- * TalkBack). The whole card is the tap target, well past 48dp.
+ * name, the count said to TalkBack on the card itself (the visual count badge retired in the
+ * user-approved UI-7 pass). Padding is visually equal on all four sides around the fan, and
+ * the whole card is the tap target, well past 48dp.
  */
 @Composable
 internal fun ShelfCard(
@@ -449,36 +459,31 @@ internal fun ShelfCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier) {
-        Surface(
-            onClick = onClick,
-            shape = BookCardShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ShelfFan(covers = covers, bookCount = bookCount, height = 88.dp)
-                Text(
-                    text = category.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-        ShelfCountBadge(
-            count = bookCount,
+    val countLabel = pluralStringResource(R.plurals.shelf_books, bookCount, bookCount)
+    Surface(
+        onClick = onClick,
+        shape = BookCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = countLabel },
+    ) {
+        Column(
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(8.dp),
-        )
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ShelfFan(covers = covers, bookCount = bookCount, height = ShelfFanHeight, emptyHint = true)
+            Text(
+                text = category.name,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
@@ -491,36 +496,31 @@ internal fun ShelfCardRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier.fillMaxWidth()) {
-        Surface(
-            onClick = onClick,
-            shape = BookCardShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ShelfFan(covers = covers, bookCount = bookCount, height = 56.dp)
-                Text(
-                    text = category.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        ShelfCountBadge(
-            count = bookCount,
+    val countLabel = pluralStringResource(R.plurals.shelf_books, bookCount, bookCount)
+    Surface(
+        onClick = onClick,
+        shape = BookCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = countLabel },
+    ) {
+        Row(
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(8.dp),
-        )
+                .fillMaxWidth()
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ShelfFan(covers = covers, bookCount = bookCount, height = 56.dp)
+            Text(
+                text = category.name,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -528,8 +528,9 @@ internal fun ShelfCardRow(
  * The shelf's books fanned like loose papers (the pre-UI4 tile drawing, restored inside the
  * tonal card): slightly rotated, overlapping covers, the list's first cover drawn last so it
  * sits on top. Past [FanCoverCount] covers a "+N" chip sits on the fan's lower corner. An
- * empty shelf shows one quiet cover placeholder. The fan box holds the whole visual extent of
- * the fan (covers + spread), so list rows never get covers bleeding over the name.
+ * empty shelf shows a small book glyph — plus a quiet "No books" hint when [emptyHint] (the
+ * grid card); the dense list row keeps just the glyph. The fan box holds the whole visual
+ * extent of the fan (covers + spread), so list rows never get covers bleeding over the name.
  */
 @Composable
 private fun ShelfFan(
@@ -537,6 +538,7 @@ private fun ShelfFan(
     bookCount: Int,
     height: Dp,
     modifier: Modifier = Modifier,
+    emptyHint: Boolean = false,
 ) {
     val coverWidth = height * FanCoverAspect
     val spread = height * 0.2f
@@ -548,13 +550,35 @@ private fun ShelfFan(
     ) {
         val shown = covers.take(FanCoverCount)
         if (shown.isEmpty()) {
-            CoverImage(
-                coverPath = null,
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .aspectRatio(FanCoverAspect)
-                    .testTag("shelf-fan-placeholder"),
-            )
+            val glyphTint = MaterialTheme.colorScheme.onSurfaceVariant
+            if (emptyHint) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.testTag("shelf-fan-empty"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MenuBook,
+                        contentDescription = null,
+                        tint = glyphTint,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.shelf_empty_no_books),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = glyphTint,
+                    )
+                }
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.MenuBook,
+                    contentDescription = null,
+                    tint = glyphTint,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .testTag("shelf-fan-empty"),
+                )
+            }
         } else {
             // Draw oldest first so the first cover of the list overlaps on top.
             shown.asReversed().forEachIndexed { drawnIndex, path ->
@@ -599,28 +623,6 @@ private fun ShelfMoreChip(count: Int, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-        )
-    }
-}
-
-/**
- * The count badge on a tonal card: number only, in a small rounded container a step stronger
- * than the card (surfaceContainerHigh on surfaceContainerLow — tonal roles only, so dark,
- * AMOLED and dynamic color all adapt; onSurfaceVariant keeps AA contrast on it).
- */
-@Composable
-internal fun ShelfCountBadge(count: Int, modifier: Modifier = Modifier) {
-    val countLabel = pluralStringResource(R.plurals.shelf_books, count, count)
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.semantics { contentDescription = countLabel },
-    ) {
-        Text(
-            text = stringResource(R.string.shelf_badge_count, count),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
 }

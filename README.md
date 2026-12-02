@@ -5,13 +5,17 @@ files are linked, never copied or uploaded — and wraps them in a calm, bookish
 
 | | | |
 |---|---|---|
-| ![Library](fastlane/metadata/android/en-US/images/phoneScreenshots/01-library.png) | ![Reader](fastlane/metadata/android/en-US/images/phoneScreenshots/03-reader.png) | ![Search](fastlane/metadata/android/en-US/images/phoneScreenshots/04-search.png) |
-| ![Highlight](fastlane/metadata/android/en-US/images/phoneScreenshots/05-highlight.png) | ![Night reading](fastlane/metadata/android/en-US/images/phoneScreenshots/06-night-reading.png) | ![Settings](fastlane/metadata/android/en-US/images/phoneScreenshots/07-settings.png) |
+| ![Library](fastlane/metadata/android/en-US/images/phoneScreenshots/01-library.png) | ![Books](fastlane/metadata/android/en-US/images/phoneScreenshots/02-books.png) | ![Reader](fastlane/metadata/android/en-US/images/phoneScreenshots/03-reader.png) |
+| ![Search](fastlane/metadata/android/en-US/images/phoneScreenshots/04-search.png) | ![Highlight](fastlane/metadata/android/en-US/images/phoneScreenshots/05-highlight.png) | ![Night reading](fastlane/metadata/android/en-US/images/phoneScreenshots/06-night-reading.png) |
+| ![Settings](fastlane/metadata/android/en-US/images/phoneScreenshots/07-settings.png) | | |
 
 ## Features
 
 **Library**
-- Nested shelves, tags and favourites; six sort orders; grid or list layouts
+- Nested shelves with fanned covers, tags and favourites; six sort orders; grid or list layouts
+- Continue-reading cards draw your reading progress right into the card border
+- An all-books grid with remembered filters: favourites, unread, in progress, missing, and one
+  shelf or tag at a time
 - Add PDFs through the system file picker, or import a whole folder tree at once
 - Full-text search over titles, tags and shelves; duplicate detection by file fingerprint
 - Moved or deleted files are flagged instead of vanishing, and can be relinked to their new
@@ -19,6 +23,7 @@ files are linked, never copied or uploaded — and wraps them in a calm, bookish
 
 **Reader**
 - Continuous or page-by-page reading; pinch and double-tap zoom with sharp tile rendering
+- Two-row toolbar: page scrubber plus bookmarks, and previous/next book in the shelf
 - In-document search with highlighted matches and a match counter
 - Text selection with highlight colours and notes, bookmarks, table of contents
 - Reading position survives restarts; night mode with true-black (AMOLED) option
@@ -32,9 +37,21 @@ files are linked, never copied or uploaded — and wraps them in a calm, bookish
 
 ## Download & install
 
-- **GitHub Releases** — signed APKs are attached to each release: one per ABI
-  (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`; check your device with e.g. `adb shell getprop
-  ro.product.cpu.abi`) plus a `universal` APK that works everywhere. Requires Android 8.0+.
+Requires Android 8.0 or newer (minSdk 26). Pushing a `v*` tag makes CI build, verify and
+publish the release automatically; each release ships five APKs that all carry the same
+version code:
+
+| Asset | Pick it for |
+|---|---|
+| `PDFshelf-v<version>-universal.apk` | Not sure? Use this one — works everywhere |
+| `PDFshelf-v<version>-arm64-v8a.apk` | Most phones since ~2017 |
+| `PDFshelf-v<version>-armeabi-v7a.apk` | Older 32-bit ARM phones |
+| `PDFshelf-v<version>-x86_64.apk` | x86_64 devices and emulators |
+| `PDFshelf-v<version>-x86.apk` | Old 32-bit x86 devices |
+
+Your device's ABI shows up under e.g. `adb shell getprop ro.product.cpu.abi`.
+
+- **GitHub Releases** — the APKs above are attached to each release on GitHub.
 - **F-Droid** — the fastlane metadata tree in this repository is F-Droid-ready; once listed,
   PDFshelf installs and updates from the F-Droid client.
 
@@ -83,7 +100,7 @@ APKs share the same version code; they are for direct installation, not store de
 
 Kotlin · Jetpack Compose (Material 3) · Room · DataStore · Coroutines/Flow · Navigation Compose ·
 kotlinx.serialization · PDF rendering by [PDFium](https://pdfium.googlesource.com/pdfium/) via
-[PdfiumAndroidKt](https://github.com/legere/pdfiumandroid). Single `app` module, no network stack.
+[PdfiumAndroidKt](https://github.com/johngray1965/PdfiumAndroidKt). Single `app` module, no network stack.
 
 ## Contributing
 

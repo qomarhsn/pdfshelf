@@ -7,8 +7,11 @@ the development environment, project conventions, and how releases are made.
 
 1. **JDK 21** (Temurin or any OpenJDK 21). Verify with `java -version`. Gradle runs on this JDK;
    app bytecode targets Java 17.
-2. **Android SDK**: platform `android-37.1`, build-tools 36.0.0, platform-tools. Easiest via
-   Android Studio (current stable) or the cmdline-tools. Set `ANDROID_HOME`.
+2. **Android SDK**: platform `android-37.1`, build-tools 36.0.0, platform-tools. The easiest
+   route is current stable Android Studio: open the project and it provisions the SDK and
+   writes `local.properties` itself — no maintainer environment or extra setup is needed. For
+   command-line builds, install the SDK via Android Studio or the cmdline-tools and point
+   `ANDROID_HOME` (or `local.properties`) at it.
 3. **Clone and build**:
    ```bash
    git clone <your fork>
@@ -20,6 +23,9 @@ the development environment, project conventions, and how releases are made.
 4. **Device**: any Android 8.0+ device/emulator, or [Waydroid](https://waydro.id/) on Linux
    (x86_64). For Waydroid: `adb connect <ip>:5555` after `waydroid session start`; debug builds
    include the x86_64 ABI.
+
+If you are an AI coding agent, read `AGENTS.md` first — it collects the project's hard rules
+(git discipline, offline guarantees, SAF-only file access, commit style).
 
 ## Building and testing
 
@@ -42,8 +48,9 @@ Single `app` module, split by package:
 
 - `core/database`, `core/datastore`, `core/pdf`, `core/saf`, `core/backup`, `core/ui`, `core/common`
   — data and engine layers, no Android UI
-- `feature/library`, `feature/category`, `feature/books`, `feature/reader`, `feature/search`,
-  `feature/bookmarks`, `feature/highlights`, `feature/settings` — one screen area each
+- `feature/backup`, `feature/books`, `feature/category`, `feature/library`, `feature/reader`,
+  `feature/settings` — one screen area each. In-document search, bookmarks and highlights live
+  inside `feature/reader`, not in their own packages.
 
 Every feature follows the same shape: `FooScreen` (Composable) ← `FooViewModel` (StateFlow) ←
 repositories from the `AppContainer` (manual dependency injection, created in `Application` — no
@@ -111,8 +118,10 @@ fails. All ABI APKs share the version code.
    changes.
 3. `./gradlew assembleRelease`; then for every APK: `apksigner verify --verbose --print-certs`
    (not the debug cert), `zipalign -c -P 16 4`, `aapt2 dump badging` and `aapt2 dump permissions`.
-4. Attach the per-ABI + universal APKs to the GitHub release for the `v<version>` tag; the
-   fastlane metadata doubles as the F-Droid metadata source.
+4. Create and push the `v<version>` tag (maintainers only): CI
+   (`.github/workflows/release.yml`) then builds the APKs, verifies them and publishes the
+   GitHub release with the per-ABI + universal APKs attached automatically. The fastlane
+   metadata doubles as the F-Droid metadata source.
 
 ## Adding a dependency
 

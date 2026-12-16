@@ -94,4 +94,48 @@ class ContentDetectorTest {
         assertEquals("left mark must widen the box", (183 - 15) / 1000f, d.box.left, 1e-3f)
         assertEquals("right mark must widen the box", (815 + 2 + 15) / 1000f, d.box.right, 1e-3f)
     }
+
+    /** Plan M1-T4: a neighbour page's sliver, cut by the left edge, is dropped. */
+    @Test
+    fun neighbourSliverCutByTheEdgeIsDropped() {
+        val img = SyntheticPages.blank(1000, 1400)
+        SyntheticPages.textBlock(img, left = 200, top = 300, right = 800, bottom = 1100)
+        // The neighbour page peeking in: thin vertical strokes flush with x=0, one per line.
+        for (rowY in 300..488 step 26) SyntheticPages.rect(img, 0, rowY, 2, rowY + 11)
+
+        val d = ContentDetector.detect(img.data, img.width, img.height)
+
+        assertEquals("sliver must not widen the box", 185f / 1000f, d.box.left, 1e-3f)
+        assertEquals(CropConfidence.OK, d.confidence)
+    }
+
+    /** Plan M1-T4: the same cluster, NOT cut by the edge, is real content. */
+    @Test
+    fun edgeClusterNotCutByTheEdgeIsKept() {
+        val img = SyntheticPages.blank(1000, 1400)
+        SyntheticPages.textBlock(img, left = 200, top = 300, right = 800, bottom = 1100)
+        for (rowY in 300..488 step 26) SyntheticPages.rect(img, 10, rowY, 12, rowY + 11)
+
+        val d = ContentDetector.detect(img.data, img.width, img.height)
+
+        assertEquals("kept cluster must reach the page's left edge", 0f, d.box.left, 1e-3f)
+    }
+
+    /** Plan M1-T4: a long thin line on the page edge is junk; the same line mid-page stays. */
+    @Test
+    fun edgeHairlineIsDroppedButTheSameLineMidPageIsKept() {
+        val img = SyntheticPages.blank(1000, 1400)
+        SyntheticPages.textBlock(img, left = 200, top = 300, right = 800, bottom = 1100)
+        // 351x3 hairline on the top edge — short enough that the peeler ignores it.
+        SyntheticPages.rect(img, 100, 0, 450, 2)
+
+        val d = ContentDetector.detect(img.data, img.width, img.height)
+        assertEquals("edge hairline must not pull the top up", 285f / 1400f, d.box.top, 1e-3f)
+
+        val kept = SyntheticPages.blank(1000, 1400)
+        SyntheticPages.textBlock(kept, left = 200, top = 300, right = 800, bottom = 1100)
+        SyntheticPages.rect(kept, 300, 1150, 650, 1152) // same shape, touching no edge
+        val d2 = ContentDetector.detect(kept.data, kept.width, kept.height)
+        assertEquals("mid-page line is content", (1152 + 1 + 15) / 1400f, d2.box.bottom, 1e-3f)
+    }
 }

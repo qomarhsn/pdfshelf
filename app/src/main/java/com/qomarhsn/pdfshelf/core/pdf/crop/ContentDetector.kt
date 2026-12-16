@@ -42,6 +42,24 @@ object ContentDetector {
     /** The content box pads by this fraction of the page WIDTH on every side (SPEC rule 9). */
     const val PAD_FRACTION = 0.015f
 
+    /** Edge-touching components with aspect above this are junk lines (SPEC rule 6). */
+    const val EDGE_JUNK_ASPECT = 20f
+
+    /** A solid edge blob: at least this fill ratio ... */
+    const val EDGE_JUNK_BLOB_FILL = 0.6f
+
+    /** ... and at least this square of the text height in area (SPEC rule 6, "large"). */
+    const val EDGE_JUNK_BLOB_SIZE_OF_H = 1.5f
+
+    /** Left/right edge clusters narrower than this fraction of the page width may be slivers (SPEC rule 7). */
+    const val SLIVER_MAX_WIDTH_FRACTION = 0.08f
+
+    /** A sliver must sit this far (fraction of page width) from the main content (SPEC rule 7). */
+    const val SLIVER_MIN_GAP_FRACTION = 0.01f
+
+    /** At least this fraction of a sliver's components must be cut by the edge (SPEC rule 7). */
+    const val SLIVER_CUT_RATIO = 0.5f
+
     /**
      * Dust is smaller than this square of the text height (SPEC rule 8). Never dropped by
      * size alone: Arabic dots and harakat, Bangla marks and punctuation are tiny too.
@@ -78,8 +96,20 @@ object ContentDetector {
         // SPEC step 4: connected components over the ink.
         val components = findComponents(ink, bounds.width(), bounds.height())
 
-        // SPEC rule 8: drop isolated dust — small AND far from every text-like component.
-        val (kept, droppedPixels) = dropDust(components, bounds.height())
+        // SPEC rules 6, 7, 8 in order: edge junk, neighbour slivers, isolated dust.
+        var kept = components
+        var droppedPixels = 0
+        if (kept.isNotEmpty()) {
+            val (junkKept, junkDropped) = dropEdgeJunk(kept, bounds.width(), bounds.height())
+            kept = junkKept
+            droppedPixels += junkDropped
+            val (sliverKept, sliverDropped) = dropSliver(kept, bounds.width(), width)
+            kept = sliverKept
+            droppedPixels += sliverDropped
+            val (dustKept, dustDropped) = dropDust(kept, bounds.height())
+            kept = dustKept
+            droppedPixels += dustDropped
+        }
 
         val keptBox = if (kept.isEmpty()) {
             // Nothing content-like remains: a blank page shows an empty window.
@@ -318,6 +348,79 @@ object ContentDetector {
             c.pixels += run.end - run.start
         }
         return merged.values.toList()
+    }
+
+    /**
+     * SPEC rule 6: components touching a peeled edge that are long thin lines (aspect above
+     * [EDGE_JUNK_ASPECT]) or large solid blobs are scanner junk, not content. Content away
+     * from the edges is never touched.
+     */
+    private fun dropEdgeJunk(
+        components: List<Component>,
+        interiorWidth: Int,
+        interiorHeight: Int,
+    ): Pair<List<Component>, Int> {
+        val textHeight = medianHeight(
+            components.filter {
+                it.heightPx >= TEXT_LIKE_MIN_HEIGHT_PX &&
+                    it.heightPx <= TEXT_LIKE_MAX_HEIGHT_FRACTION * interiorHeight
+            },
+        )
+        val blobArea = textHeight?.let { h -> EDGE_JUNK_BLOB_SIZE_OF_H * h * EDGE_JUNK_BLOB_SIZE_OF_H * h }
+        var dropped = 0
+        val kept = components.filter { c ->
+            val touchesEdge =
+                c.left == 0 || c.top == 0 || c.right == interiorWidth || c.bottom == interiorHeight
+            if (!touchesEdge) return@filter true
+            val w = (c.right - c.left).toFloat()
+            val h = c.heightPx.toFloat()
+            val aspect = max(w, h) / min(w, h).coerceAtLeast(1f)
+            val thinLine = aspect > EDGE_JUNK_ASPECT
+            val solidBlob = blobArea != null &&
+                c.pixels >= blobArea &&
+                c.pixels / (w * h).coerceAtLeast(1f) >= EDGE_JUNK_BLOB_FILL
+            val junk = thinLine || solidBlob
+            if (junk) dropped += c.pixels
+            !junk
+        }
+        return kept to dropped
+    }
+
+    /**
+     * SPEC rule 7: a narrow cluster along the left or right edge, separated from the main
+     * content by a gap, with at least [SLIVER_CUT_RATIO] of its components cut by the edge,
+     * is the neighbouring page peeking in. A cluster that is never cut by the edge stays:
+     * margin content flush to the trim may be real.
+     */
+    private fun dropSliver(
+        components: List<Component>,
+        interiorWidth: Int,
+        pageWidth: Int,
+    ): Pair<List<Component>, Int> {
+        var kept = components
+        var dropped = 0
+        for (side in 0..1) {
+            val fromLeft = side == 0
+            val maxWidth = (SLIVER_MAX_WIDTH_FRACTION * pageWidth).toInt()
+            val nearEdge = kept.filter {
+                if (fromLeft) it.left < maxWidth else it.right > interiorWidth - maxWidth
+            }
+            if (nearEdge.isEmpty()) continue
+            val cut = nearEdge.count { if (fromLeft) it.left == 0 else it.right == interiorWidth }
+            if (cut < nearEdge.size * SLIVER_CUT_RATIO) continue
+            val extent = if (fromLeft) nearEdge.maxOf { it.right } else nearEdge.minOf { it.left }
+            val clusterWidth = if (fromLeft) extent else interiorWidth - extent
+            if (clusterWidth > maxWidth) continue
+            val rest = kept.filterNot {
+                if (fromLeft) it.left < maxWidth else it.right > interiorWidth - maxWidth
+            }
+            if (rest.isEmpty()) continue
+            val gap = if (fromLeft) rest.minOf { it.left } - extent else extent - rest.maxOf { it.right }
+            if (gap < SLIVER_MIN_GAP_FRACTION * pageWidth) continue
+            kept = rest
+            dropped += nearEdge.sumOf { it.pixels }
+        }
+        return kept to dropped
     }
 
     /**

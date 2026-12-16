@@ -1,7 +1,10 @@
 package com.qomarhsn.pdfshelf.feature.reader
 
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.qomarhsn.pdfshelf.core.pdf.PageRect
 import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
+import com.qomarhsn.pdfshelf.core.pdf.crop.CropWindow
 import kotlin.math.roundToInt
 
 /** Saved reading position (PRD F5): a zero-based page plus the scrolled fraction of that page. */
@@ -123,7 +126,62 @@ object ReaderGeometry {
         }
         return IntSize(width.roundToInt(), (width / aspect).roundToInt())
     }
+
+    // ---- Crop margins (M4) ------------------------------------------------------------
+
+    /**
+     * Full-page y fraction -> cropped-item fraction (SPEC: one pure mapping). Positions are
+     * STORED as full-page fractions; the item shows the window, so restore and jumps convert
+     * through here. Identity when [region] is null (crop off, or the window is the whole page).
+     */
+    fun croppedOffset(y: Float, region: PageRect?): Float {
+        region ?: return y
+        return ((y - region.top) / region.height).coerceIn(0f, 1f)
+    }
+
+    /** Cropped-item fraction -> full-page y fraction; identity when [region] is null. */
+    fun pageOffset(fraction: Float, region: PageRect?): Float {
+        region ?: return fraction
+        return region.top + fraction * region.height
+    }
+
+    /**
+     * Where the full page sits inside a window item: the page is drawn at [CropPlacement.scale]
+     * (item width over window width) and offset so the window region's top-left lands at the
+     * item's 0,0 — usually negative. PageCanvas clips to the item and draws only the content
+     * box; the rest of the window is paper. Null when crop is off.
+     */
+    fun cropPlacement(window: CropWindow?, pageSize: PdfPageSize, itemWidth: Int): CropPlacement? {
+        window ?: return null
+        if (itemWidth <= 0 || window.widthPt <= 0) return null
+        val scale = itemWidth.toFloat() / window.widthPt
+        val pageWidth = (pageSize.widthPt * scale).roundToInt().coerceAtLeast(1)
+        val pageHeight = (pageSize.heightPt * scale).roundToInt().coerceAtLeast(1)
+        return CropPlacement(
+            pageWidth = pageWidth,
+            pageHeight = pageHeight,
+            offset = IntOffset(
+                -(window.region.left * pageWidth).roundToInt(),
+                -(window.region.top * pageHeight).roundToInt(),
+            ),
+            box = window.content,
+            paperGray = window.paper,
+        )
+    }
 }
+
+/** The full page's size and position inside a window item (see [ReaderGeometry.cropPlacement]). */
+data class CropPlacement(
+    /** Full page size in item pixels at the window's fit scale. */
+    val pageWidth: Int,
+    val pageHeight: Int,
+    /** Page top-left inside the item (≤ 0: the item clips to the window). */
+    val offset: IntOffset,
+    /** Content box as full-page fractions — the only part rendered; null = BLANK (paper). */
+    val box: PageRect?,
+    /** Detected paper gray (0..255); null keeps the default white. */
+    val paperGray: Int?,
+)
 
 /** Zoom range and anchoring math for the pinch/double-tap container. */
 object ZoomMath {

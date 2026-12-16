@@ -30,9 +30,10 @@ data class CropResult(
 /**
  * The window that replaces the page in the reader (SPEC "Book layout"). [region] is the
  * part of the page the item shows, as full-page fractions — highlights, positions and
- * search jumps map through it, and the content box sits inside it. PICTURE and not-yet-
- * analysed pages: region = the whole page, content = the full box. BLANK pages: content =
- * null (an empty paper window sized like its neighbours).
+ * search jumps map through it, and the content box sits inside it. [paper] is the page's
+ * detected paper gray; the window fill uses it (night filter at draw time). PICTURE and
+ * not-yet-analysed pages: region = the whole page, content = the full box. BLANK pages:
+ * content = null (an empty paper window sized like its neighbours).
  */
 data class CropWindow(
     val page: Int,
@@ -40,6 +41,7 @@ data class CropWindow(
     val widthPt: Int,
     val heightPt: Int,
     val content: PageRect?,
+    val paper: Int? = null,
 ) {
     /** Feeds straight into the existing [ReaderGeometry.displaySize]. */
     val pageSize: com.qomarhsn.pdfshelf.core.pdf.PdfPageSize

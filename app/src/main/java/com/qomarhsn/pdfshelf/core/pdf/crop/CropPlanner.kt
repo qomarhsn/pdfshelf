@@ -192,6 +192,7 @@ object CropPlanner {
             widthPt = windowWidthPt.toInt().coerceAtLeast(1),
             heightPt = windowHeightPt.toInt().coerceAtLeast(1),
             content = box,
+            paper = result.paper,
         )
     }
 

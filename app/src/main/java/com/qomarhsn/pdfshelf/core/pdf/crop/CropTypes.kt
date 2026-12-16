@@ -17,3 +17,31 @@ data class Detection(
     val confidence: CropConfidence,
     val rejectedInk: Float,
 )
+
+/** One page's detector outcome as stored in state and the crop cache. */
+data class CropResult(
+    val page: Int,
+    val box: PageRect,
+    val paper: Int,
+    val confidence: CropConfidence,
+    val rejectedInk: Float,
+)
+
+/**
+ * The window that replaces the page in the reader (SPEC "Book layout"). [region] is the
+ * part of the page the item shows, as full-page fractions — highlights, positions and
+ * search jumps map through it, and the content box sits inside it. PICTURE and not-yet-
+ * analysed pages: region = the whole page, content = the full box. BLANK pages: content =
+ * null (an empty paper window sized like its neighbours).
+ */
+data class CropWindow(
+    val page: Int,
+    val region: PageRect,
+    val widthPt: Int,
+    val heightPt: Int,
+    val content: PageRect?,
+) {
+    /** Feeds straight into the existing [ReaderGeometry.displaySize]. */
+    val pageSize: com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
+        get() = com.qomarhsn.pdfshelf.core.pdf.PdfPageSize(widthPt, heightPt)
+}

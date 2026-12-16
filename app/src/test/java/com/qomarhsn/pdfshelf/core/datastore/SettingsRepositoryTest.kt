@@ -38,6 +38,7 @@ class SettingsRepositoryTest {
 
         repository.setThemeMode(ThemeMode.DARK)
 
+
         assertEquals(ThemeMode.DARK, repository.settings.first().themeMode)
     }
 
@@ -138,5 +139,28 @@ class SettingsRepositoryTest {
         repository.save(value)
 
         assertEquals(value, repository.settings.first())
+    }
+
+    @Test
+    fun `crop books default to an empty set`() = runTest {
+        val repository = newRepository()
+
+        assertEquals(emptySet<String>(), repository.cropBooks.first())
+    }
+
+    @Test
+    fun `setCropEnabled adds and removes book ids`() = runTest {
+        val repository = newRepository()
+
+        repository.setCropEnabled("book-a", true)
+        repository.setCropEnabled("book-b", true)
+        assertEquals(setOf("book-a", "book-b"), repository.cropBooks.first())
+
+        repository.setCropEnabled("book-a", false)
+        assertEquals(setOf("book-b"), repository.cropBooks.first())
+
+        // Disabling an id that is not in the set stays quiet.
+        repository.setCropEnabled("book-a", false)
+        assertEquals(setOf("book-b"), repository.cropBooks.first())
     }
 }

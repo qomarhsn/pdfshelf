@@ -8,8 +8,10 @@ import com.qomarhsn.pdfshelf.core.database.CategoryDao
 import com.qomarhsn.pdfshelf.core.database.CategoryEntity
 import com.qomarhsn.pdfshelf.core.database.TagDao
 import com.qomarhsn.pdfshelf.core.database.TagEntity
+import com.qomarhsn.pdfshelf.core.datastore.SettingsRepository
 import com.qomarhsn.pdfshelf.core.pdf.CoverStore
 import com.qomarhsn.pdfshelf.core.pdf.PageThumbStore
+import com.qomarhsn.pdfshelf.core.pdf.crop.CropCache
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -23,6 +25,10 @@ class LibraryRepository(
     private val covers: CoverStore,
     /** Current-page thumb cache (user-approved UI-6); null in tests that do not use it. */
     private val pageThumbs: PageThumbStore? = null,
+    /** Crop-margin cache (M3); null in tests that do not use it. */
+    private val crops: CropCache? = null,
+    /** Crop-enabled book set (M3); null in tests that do not use it. */
+    private val settings: SettingsRepository? = null,
 ) {
 
     // ---- Observers ---------------------------------------------------------
@@ -66,6 +72,8 @@ class LibraryRepository(
     suspend fun remove(bookId: String) {
         covers.delete(bookId)
         pageThumbs?.delete(bookId)
+        crops?.delete(bookId)
+        settings?.setCropEnabled(bookId, false)
         books.delete(bookId)
     }
 

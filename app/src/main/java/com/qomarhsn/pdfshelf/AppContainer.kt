@@ -61,8 +61,15 @@ class AppContainer(context: Context) {
 
     val fingerprinter: SafFingerprinter by lazy { SafFingerprinter(safClient) }
 
+    // ---- M3: crop margins ---------------------------------------------------
+
+    /** Crop-margin cache: filesDir/crops/<bookId>.json, deleted with the book. */
+    val cropCache: com.qomarhsn.pdfshelf.core.pdf.crop.CropCache by lazy {
+        com.qomarhsn.pdfshelf.core.pdf.crop.CropCache(File(appContext.filesDir, com.qomarhsn.pdfshelf.core.pdf.crop.CropCache.DIR))
+    }
+
     val libraryRepository: LibraryRepository by lazy {
-        LibraryRepository(database.bookDao(), database.categoryDao(), database.tagDao(), coverStore, pageThumbStore)
+        LibraryRepository(database.bookDao(), database.categoryDao(), database.tagDao(), coverStore, pageThumbStore, cropCache, settingsRepository)
     }
 
     val categoryRepository: CategoryRepository by lazy {

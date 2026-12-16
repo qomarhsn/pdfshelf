@@ -8,6 +8,7 @@ import com.qomarhsn.pdfshelf.core.database.FakeDb
 import com.qomarhsn.pdfshelf.core.database.FakeTagDao
 import com.qomarhsn.pdfshelf.core.saf.SafFileMeta
 import com.qomarhsn.pdfshelf.core.saf.SafGateway
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -209,6 +210,39 @@ class LibraryRepositoryTagTest {
         assertNull(db.books["bk"])
         assertTrue(db.bookCategories.none { it.bookId == "bk" })
         assertEquals(listOf("bk"), covers.deleted)
+    }
+
+    @Test
+    fun `remove deletes the crop cache and clears the enabled flag`() = runTest {
+        val crops = com.qomarhsn.pdfshelf.core.pdf.crop.CropCache(
+            java.nio.file.Files.createTempDirectory("crop-cleanup").toFile(),
+        )
+        val settings = com.qomarhsn.pdfshelf.core.datastore.SettingsRepository(
+            androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+                produceFile = {
+                    java.io.File(
+                        java.nio.file.Files.createTempDirectory("crop-set").toFile(),
+                        "t.preferences_pb",
+                    )
+                },
+            ),
+        )
+        val repoWithCrops = LibraryRepository(
+            FakeBookDao(db),
+            FakeCategoryDao(db),
+            FakeTagDao(db),
+            NoopCoverStore,
+            crops = crops,
+            settings = settings,
+        )
+        db.books["bk"] = db.newBook("bk")
+        crops.save("bk", com.qomarhsn.pdfshelf.core.pdf.crop.CropBookDto("fp", 1, null, emptyList()))
+        settings.setCropEnabled("bk", true)
+
+        repoWithCrops.remove("bk")
+
+        assertNull(crops.load("bk", "fp"))
+        assertTrue(settings.cropBooks.first().isEmpty())
     }
 
     @Test

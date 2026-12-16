@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -64,6 +65,21 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun setKeepScreenOn(value: Boolean) = set(Keys.keepScreenOn, value)
 
     /**
+     * Books with "Crop margins" switched on (per book, M3). A separate Flow, not part of
+     * [UserSettings]: it is per-device reading state like the books filters, never part of a
+     * backup, and reads rarely (once per reader open).
+     */
+    val cropBooks: Flow<Set<String>> = dataStore.data.map { prefs -> prefs[Keys.cropBooks] ?: emptySet() }
+
+    /** Adds [bookId] to, or removes it from, the crop-enabled set. */
+    suspend fun setCropEnabled(bookId: String, enabled: Boolean) {
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.cropBooks] ?: emptySet()
+            prefs[Keys.cropBooks] = if (enabled) current + bookId else current - bookId
+        }
+    }
+
+    /**
      * Writes a whole settings snapshot (backup restore, PRD F10). Book filters stay as they are:
      * they are UI state of this device and are not part of a backup.
      */
@@ -102,6 +118,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val booksFilterChips = stringPreferencesKey("books_filter_chips")
         val booksFilterTag = stringPreferencesKey("books_filter_tag")
         val booksFilterCategory = stringPreferencesKey("books_filter_category")
+        val cropBooks = stringSetPreferencesKey("crop_books")
     }
 
     private object EnumKey {

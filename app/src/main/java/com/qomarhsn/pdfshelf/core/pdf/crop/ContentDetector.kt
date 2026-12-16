@@ -4,6 +4,7 @@ import com.qomarhsn.pdfshelf.core.pdf.PageRect
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * Finds the content box of a scanned page from a grayscale array (SPEC "Detector"). Pure
@@ -42,6 +43,21 @@ object ContentDetector {
     const val PAD_FRACTION = 0.015f
 
     /**
+     * Dust is smaller than this square of the text height (SPEC rule 8). Never dropped by
+     * size alone: Arabic dots and harakat, Bangla marks and punctuation are tiny too.
+     */
+    const val DUST_SIZE_OF_H = 0.25f
+
+    /** ... AND farther than this multiple of the text height from every text-like component. */
+    const val DUST_ISOLATION_OF_H = 1.5f
+
+    /** A component this tall or taller may count as a text glyph (specks do not). */
+    const val TEXT_LIKE_MIN_HEIGHT_PX = 4
+
+    /** A component taller than this fraction of the page is a blob, not a glyph. */
+    const val TEXT_LIKE_MAX_HEIGHT_FRACTION = 0.05f
+
+    /**
      * Detects the content box of one page.
      *
      * @param gray row-major grayscale, 0 = black, 1 = white, exactly `width * height` long
@@ -62,11 +78,14 @@ object ContentDetector {
         // SPEC step 4: connected components over the ink.
         val components = findComponents(ink, bounds.width(), bounds.height())
 
-        val keptBox = if (components.isEmpty()) {
-            // No ink anywhere: a blank page shows an empty window (full-page box placeholder).
-            return Detection(PageRect(0f, 0f, 1f, 1f), paperOf(paper), CropConfidence.BLANK, 0f)
+        // SPEC rule 8: drop isolated dust — small AND far from every text-like component.
+        val (kept, droppedPixels) = dropDust(components, bounds.height())
+
+        val keptBox = if (kept.isEmpty()) {
+            // Nothing content-like remains: a blank page shows an empty window.
+            return Detection(PageRect(0f, 0f, 1f, 1f), paperOf(paper), CropConfidence.BLANK, 1f)
         } else {
-            unionBox(components)
+            unionBox(kept)
         }
 
         // SPEC rule 9: pad by 1.5% of the page width, clamped to the page.
@@ -81,7 +100,8 @@ object ContentDetector {
             right = right.toFloat() / width,
             bottom = bottom.toFloat() / height,
         ).normalized()
-        return Detection(box, paperOf(paper), CropConfidence.OK, rejectedInk = 0f)
+        val rejected = droppedPixels.toFloat() / unionInkPixels(kept).coerceAtLeast(1)
+        return Detection(box, paperOf(paper), CropConfidence.OK, rejected)
     }
 
     // ---- Steps -----------------------------------------------------------------------
@@ -236,6 +256,8 @@ object ContentDetector {
         var right = Int.MIN_VALUE
         var bottom = Int.MIN_VALUE
         var pixels = 0
+
+        val heightPx: Int get() = bottom - top
     }
 
     /** Run-length encoding + union-find over rows (SPEC step 4). */
@@ -297,6 +319,50 @@ object ContentDetector {
         }
         return merged.values.toList()
     }
+
+    /**
+     * SPEC rule 8: drop dust — area below (DUST_SIZE_OF_H·h)² AND no text-like component
+     * within DUST_ISOLATION_OF_H·h. Never size alone: the isolation check is what keeps
+     * Arabic dots, harakat, Bangla marks and punctuation that sit beside real glyphs.
+     * Returns the kept components and how many ink pixels were thrown away.
+     */
+    private fun dropDust(components: List<Component>, interiorHeight: Int): Pair<List<Component>, Int> {
+        val textLike = components.filter {
+            it.heightPx >= TEXT_LIKE_MIN_HEIGHT_PX &&
+                it.heightPx <= TEXT_LIKE_MAX_HEIGHT_FRACTION * interiorHeight
+        }
+        val h = medianHeight(textLike) ?: return components to 0
+        val dustArea = (DUST_SIZE_OF_H * h).let { size -> size * size }
+        var dropped = 0
+        val kept = components.filter { c ->
+            val isolated = textLike.all { t -> t === c || bboxDistance(c, t) > DUST_ISOLATION_OF_H * h }
+            val isDust = c.pixels < dustArea && isolated
+            if (isDust) dropped += c.pixels
+            !isDust
+        }
+        return kept to dropped
+    }
+
+    /** Median component height of the text-like components; null when there are none. */
+    private fun medianHeight(textLike: List<Component>): Float? {
+        if (textLike.isEmpty()) return null
+        val heights = textLike.map { it.heightPx }.sorted()
+        val middle = heights.size / 2
+        return if (heights.size % 2 == 1) {
+            heights[middle].toFloat()
+        } else {
+            (heights[middle - 1] + heights[middle]) / 2f
+        }
+    }
+
+    /** Euclidean distance between the closest points of two component boxes; 0 when they overlap. */
+    private fun bboxDistance(a: Component, b: Component): Float {
+        val dx = max(0, max(a.left - b.right, b.left - a.right))
+        val dy = max(0, max(a.top - b.bottom, b.top - a.bottom))
+        return sqrt((dx * dx + dy * dy).toFloat())
+    }
+
+    private fun unionInkPixels(components: List<Component>): Int = components.sumOf { it.pixels }
 
     private fun unionBox(components: List<Component>): Component {
         val box = Component()

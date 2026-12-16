@@ -40,4 +40,58 @@ class ContentDetectorTest {
         assertEquals(expected.box, d.box)
         assertEquals(CropConfidence.OK, d.confidence)
     }
+
+    /** Plan M1-T3: isolated dust specks vanish; the text box is untouched. */
+    @Test
+    fun isolatedDustSpecksAreDroppedButBoxKeepsText() {
+        val img = SyntheticPages.blank(1000, 1400)
+        SyntheticPages.textBlock(img, left = 200, top = 300, right = 800, bottom = 1100)
+        listOf(
+            30 to 30, 940 to 30, 30 to 1370, 940 to 1370,
+            500 to 30, 500 to 1370, 940 to 700, 30 to 700,
+            150 to 150, 850 to 150, 150 to 1330, 850 to 1330,
+        ).forEach { (x, y) -> SyntheticPages.speck(img, x, y) }
+
+        val d = ContentDetector.detect(img.data, img.width, img.height)
+
+        assertEquals(185f / 1000f, d.box.left, 1e-3f)
+        assertEquals(815f / 1000f, d.box.right, 1e-3f)
+        assertEquals(285f / 1400f, d.box.top, 1e-3f)
+        assertEquals(1115f / 1400f, d.box.bottom, 1e-3f)
+        assertTrue("rejected ${d.rejectedInk}", d.rejectedInk > 0f && d.rejectedInk < 0.05f)
+    }
+
+    /** Plan M1-T3: an Arabic-style letter keeps its dot below it — never drop by size alone. */
+    @Test
+    fun arabicStyleDotUnderALetterIsKept() {
+        val img = SyntheticPages.blank(1000, 1400)
+        SyntheticPages.textBlock(img, left = 200, top = 300, right = 800, bottom = 1100)
+        // A letter hanging below the block, its dot 10px further down, too far from the
+        // block's glyphs to be saved by them: only the letter's own presence keeps the dot.
+        SyntheticPages.glyph(img, 500, 1140)
+        SyntheticPages.speck(img, 500, 1162)
+
+        val d = ContentDetector.detect(img.data, img.width, img.height)
+
+        assertEquals(
+            "dot must pull the bottom down past the letter",
+            (1162 + 2 + 15) / 1400f,
+            d.box.bottom,
+            1e-3f,
+        )
+    }
+
+    /** Plan M1-T3: punctuation-sized marks just outside the block stay in the box. */
+    @Test
+    fun punctuationSizedMarksNearLineEndsAreKept() {
+        val img = SyntheticPages.blank(1000, 1400)
+        SyntheticPages.textBlock(img, left = 200, top = 300, right = 800, bottom = 1100)
+        SyntheticPages.speck(img, 183, 496) // left of the block, beside a line of glyphs
+        SyntheticPages.speck(img, 815, 496) // right of the block, beside the same line
+
+        val d = ContentDetector.detect(img.data, img.width, img.height)
+
+        assertEquals("left mark must widen the box", (183 - 15) / 1000f, d.box.left, 1e-3f)
+        assertEquals("right mark must widen the box", (815 + 2 + 15) / 1000f, d.box.right, 1e-3f)
+    }
 }

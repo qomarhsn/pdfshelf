@@ -42,6 +42,15 @@ object ContentDetector {
     /** The content box pads by this fraction of the page WIDTH on every side (SPEC rule 9). */
     const val PAD_FRACTION = 0.015f
 
+    /** Ink over this fraction of the page area means the page is a picture (SPEC fallback). */
+    const val PICTURE_INK_AREA = 0.35f
+
+    /** Median gray below this marks the page as a mostly dark, likely inverted scan. */
+    const val MOSTLY_DARK_MEDIAN = 0.5f
+
+    /** Percentile used for the "mostly dark" test. */
+    const val MEDIAN_PERCENTILE = 0.5f
+
     /** Edge-touching components with aspect above this are junk lines (SPEC rule 6). */
     const val EDGE_JUNK_ASPECT = 20f
 
@@ -84,6 +93,34 @@ object ContentDetector {
         require(width > 0 && height > 0) { "empty page" }
         require(gray.size == width * height) { "gray must hold width*height values" }
 
+        // SPEC step 1: a mostly dark page is an inverted scan. Trust it only when its light
+        // strokes clearly form text — the crop is positionally identical either way, and a
+        // dark box around white text would cut the page. Otherwise: picture, whole page.
+        val median = percentile(gray, MEDIAN_PERCENTILE)
+        val result = if (median < MOSTLY_DARK_MEDIAN) {
+            val inverted = FloatArray(gray.size) { 1f - gray[it] }
+            val onInverted = analyze(inverted, width, height)
+            if (onInverted.confidence == CropConfidence.OK && onInverted.textLikeCount > 0) {
+                onInverted
+            } else {
+                Analysis(PageRect(0f, 0f, 1f, 1f), paperOf(1f - median), CropConfidence.PICTURE, 0f, 0)
+            }
+        } else {
+            analyze(gray, width, height)
+        }
+        return Detection(result.box, result.paper, result.confidence, result.rejectedInk)
+    }
+
+    /** Internal detection outcome: a [Detection] plus what the inverted-scan gate needs. */
+    private class Analysis(
+        val box: PageRect,
+        val paper: Int,
+        val confidence: CropConfidence,
+        val rejectedInk: Float,
+        val textLikeCount: Int,
+    )
+
+    private fun analyze(gray: FloatArray, width: Int, height: Int): Analysis {
         val paper = percentile(gray, PAPER_PERCENTILE)
         val darkThreshold = DARK_PAPER_RATIO * paper
 
@@ -93,8 +130,18 @@ object ContentDetector {
         // SPEC step 3: ink = dark, or locally darker than both the neighbourhood and the paper.
         val ink = inkMask(gray, width, bounds, paper, darkThreshold)
 
+        // SPEC fallback: ink over 35% of the page area is a picture — never cropped.
+        val inkPixels = ink.mask.count { it }
+        if (inkPixels > PICTURE_INK_AREA * width * height) {
+            return Analysis(PageRect(0f, 0f, 1f, 1f), paperOf(paper), CropConfidence.PICTURE, 0f, 0)
+        }
+
         // SPEC step 4: connected components over the ink.
         val components = findComponents(ink, bounds.width(), bounds.height())
+        val textLikeCount = components.count {
+            it.heightPx >= TEXT_LIKE_MIN_HEIGHT_PX &&
+                it.heightPx <= TEXT_LIKE_MAX_HEIGHT_FRACTION * bounds.height()
+        }
 
         // SPEC rules 6, 7, 8 in order: edge junk, neighbour slivers, isolated dust.
         var kept = components
@@ -111,12 +158,11 @@ object ContentDetector {
             droppedPixels += dustDropped
         }
 
-        val keptBox = if (kept.isEmpty()) {
+        if (kept.isEmpty()) {
             // Nothing content-like remains: a blank page shows an empty window.
-            return Detection(PageRect(0f, 0f, 1f, 1f), paperOf(paper), CropConfidence.BLANK, 1f)
-        } else {
-            unionBox(kept)
+            return Analysis(PageRect(0f, 0f, 1f, 1f), paperOf(paper), CropConfidence.BLANK, 1f, textLikeCount)
         }
+        val keptBox = unionBox(kept)
 
         // SPEC rule 9: pad by 1.5% of the page width, clamped to the page.
         val pad = (PAD_FRACTION * width).roundToInt()
@@ -131,7 +177,7 @@ object ContentDetector {
             bottom = bottom.toFloat() / height,
         ).normalized()
         val rejected = droppedPixels.toFloat() / unionInkPixels(kept).coerceAtLeast(1)
-        return Detection(box, paperOf(paper), CropConfidence.OK, rejected)
+        return Analysis(box, paperOf(paper), CropConfidence.OK, rejected, textLikeCount)
     }
 
     // ---- Steps -----------------------------------------------------------------------

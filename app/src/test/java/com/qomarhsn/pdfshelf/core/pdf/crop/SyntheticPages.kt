@@ -30,7 +30,7 @@ object SyntheticPages {
      * [left, top]..[right, bottom], with the first/last column and row pinned to the given
      * edges, so the ink bounding box is exactly that rect.
      */
-    fun textBlock(img: GrayImage, left: Int, top: Int, right: Int, bottom: Int) {
+    fun textBlock(img: GrayImage, left: Int, top: Int, right: Int, bottom: Int, value: Float = 0f) {
         val rows = buildList {
             var y = top
             while (y + GLYPH_H <= bottom) {
@@ -49,13 +49,13 @@ object SyntheticPages {
         }
         for (rowY in rows) {
             for (colX in cols) {
-                glyph(img, colX, rowY)
+                glyph(img, colX, rowY, value)
             }
         }
     }
 
-    fun glyph(img: GrayImage, x: Int, y: Int) {
-        rect(img, x, y, x + GLYPH_W - 1, y + GLYPH_H - 1)
+    fun glyph(img: GrayImage, x: Int, y: Int, value: Float = 0f) {
+        rect(img, x, y, x + GLYPH_W - 1, y + GLYPH_H - 1, value)
     }
 
     /** Solid dark border frame [thickness] px wide around the page. */

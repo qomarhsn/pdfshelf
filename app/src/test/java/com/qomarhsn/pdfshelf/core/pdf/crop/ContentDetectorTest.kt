@@ -1,5 +1,6 @@
 package com.qomarhsn.pdfshelf.core.pdf.crop
 
+import com.qomarhsn.pdfshelf.core.pdf.PageRect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -160,5 +161,59 @@ class ContentDetectorTest {
         assertTrue("page number must set the bottom: ${d.box.bottom}", d.box.bottom >= (1342 + 15) / 1400f)
         assertEquals("right edge unchanged", 815f / 1000f, d.box.right, 1e-3f)
         assertEquals(CropConfidence.OK, d.confidence)
+    }
+
+    /** Plan M1-T6 (SPEC rule: no ink anywhere = BLANK). */
+    @Test
+    fun blankPageIsBlankWithFullPageBox() {
+        val img = SyntheticPages.blank(1000, 1400)
+        val d = ContentDetector.detect(img.data, img.width, img.height)
+        assertEquals(CropConfidence.BLANK, d.confidence)
+        assertEquals(PageRect(0f, 0f, 1f, 1f), d.box)
+    }
+
+    /** Plan M1-T6 (SPEC: ink over 35% of the area is a picture — full page, never cropped). */
+    @Test
+    fun picturePageIsPictureWithFullPageBox() {
+        val img = SyntheticPages.blank(1000, 1400)
+        SyntheticPages.rect(img, 200, 300, 899, 1099) // 700x800 = 40% of the page
+
+        val d = ContentDetector.detect(img.data, img.width, img.height)
+
+        assertEquals(CropConfidence.PICTURE, d.confidence)
+        assertEquals(PageRect(0f, 0f, 1f, 1f), d.box)
+    }
+
+    /**
+     * Plan M1-T6, corrected per SPEC step 1: a mostly-dark page whose LIGHT STROKES CLEARLY
+     * FORM TEXT is inverted and detected normally — the crop is positionally identical, and
+     * a dark box around white text would be wrong. (The plan's original expectation of
+     * PICTURE here contradicted the SPEC; see the ledger ruling.)
+     */
+    @Test
+    fun invertedTextScanIsDetectedOnTheInvertedImage() {
+        val img = GrayImage(1000, 1400).also { it.fill(40f / 255f) } // dark paper
+        // Light strokes forming text, same geometry as the plain page of M1-T1.
+        SyntheticPages.textBlock(img, left = 200, top = 300, right = 800, bottom = 1100, value = 220f / 255f)
+
+        val d = ContentDetector.detect(img.data, img.width, img.height)
+
+        assertEquals("light text strokes must be detected, not feared", CropConfidence.OK, d.confidence)
+        assertEquals(185f / 1000f, d.box.left, 1e-3f)
+        assertEquals(815f / 1000f, d.box.right, 1e-3f)
+        assertEquals(285f / 1400f, d.box.top, 1e-3f)
+        assertEquals(1115f / 1400f, d.box.bottom, 1e-3f)
+    }
+
+    /** Plan M1-T6 (SPEC step 1's "else"): dark page, light pixels form NO text → PICTURE. */
+    @Test
+    fun darkPageWithoutLightTextIsPicture() {
+        val img = GrayImage(1000, 1400).also { it.fill(40f / 255f) } // dark paper
+        SyntheticPages.rect(img, 400, 600, 599, 749, 220f / 255f) // one big light blob
+
+        val d = ContentDetector.detect(img.data, img.width, img.height)
+
+        assertEquals("never trust a crop a dark page did not earn", CropConfidence.PICTURE, d.confidence)
+        assertEquals(PageRect(0f, 0f, 1f, 1f), d.box)
     }
 }

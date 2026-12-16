@@ -138,4 +138,27 @@ class ContentDetectorTest {
         val d2 = ContentDetector.detect(kept.data, kept.width, kept.height)
         assertEquals("mid-page line is content", (1152 + 1 + 15) / 1400f, d2.box.bottom, 1e-3f)
     }
+
+    /**
+     * Plan M1-T5 (SPEC rule 9): margin notes, headers and page numbers are content — the
+     * box must cover all of them, never just the main text block.
+     */
+    @Test
+    fun marginNotesHeadersAndPageNumbersStayInTheBox() {
+        val img = SyntheticPages.blank(1000, 1400)
+        SyntheticPages.textBlock(img, left = 200, top = 300, right = 800, bottom = 1100)
+        // A vertical margin note (Qur'anic/kitab style) in the left margin, off the edge.
+        SyntheticPages.textBlock(img, left = 40, top = 400, right = 80, bottom = 600)
+        // A header line above the block and a page number below it.
+        SyntheticPages.rect(img, 200, 60, 800, 63)
+        SyntheticPages.textBlock(img, left = 480, top = 1330, right = 530, bottom = 1342)
+
+        val d = ContentDetector.detect(img.data, img.width, img.height)
+
+        assertTrue("margin note must set the left edge: ${d.box.left}", d.box.left <= 25f / 1000f)
+        assertTrue("header must set the top edge: ${d.box.top}", d.box.top <= 45f / 1400f)
+        assertTrue("page number must set the bottom: ${d.box.bottom}", d.box.bottom >= (1342 + 15) / 1400f)
+        assertEquals("right edge unchanged", 815f / 1000f, d.box.right, 1e-3f)
+        assertEquals(CropConfidence.OK, d.confidence)
+    }
 }

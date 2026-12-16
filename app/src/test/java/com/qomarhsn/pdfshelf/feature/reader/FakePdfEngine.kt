@@ -44,6 +44,12 @@ class FakePdfSession(
         private set
     val renders = mutableListOf<Int>()
     val searches = mutableListOf<Pair<String, Boolean>>()
+    /** Pin calls the reader/analysis made, recorded for crop assertions (M3). */
+    val pinCalls = mutableListOf<Set<Int>>()
+
+    override suspend fun pinPages(indices: Set<Int>) {
+        pinCalls += indices
+    }
 
     override suspend fun pageSizes(): List<PdfPageSize> {
         check(!isClosed) { "session closed" }

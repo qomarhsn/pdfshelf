@@ -140,6 +140,8 @@ class ReaderScrubFollowTest {
 private class ScrubStubSession(private val sizes: List<PdfPageSize>) : PdfSession {
     override val pageCount: Int = sizes.size
 
+    override suspend fun pinPages(indices: Set<Int>) = Unit
+
     override suspend fun pageSizes(): List<PdfPageSize> = sizes
 
     override suspend fun render(index: Int, widthPx: Int, heightPx: Int, region: PixelRegion?): Bitmap =

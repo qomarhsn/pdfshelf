@@ -51,6 +51,9 @@ object ContentDetector {
     /** Percentile used for the "mostly dark" test. */
     const val MEDIAN_PERCENTILE = 0.5f
 
+    /** Long edge the analyzer renders a page at before handing it here (SPEC: about 1000 px). */
+    const val LONG_EDGE_TARGET = 1000
+
     /** Edge-touching components with aspect above this are junk lines (SPEC rule 6). */
     const val EDGE_JUNK_ASPECT = 20f
 

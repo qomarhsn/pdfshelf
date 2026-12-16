@@ -80,6 +80,13 @@ data class SearchHit(
 interface PdfSession {
     val pageCount: Int
 
+    /**
+     * Pages the crop analysis must not evict from the open-page cache: the pages on screen.
+     * REPLACES the pinned set (empty set releases all pins); callers pin exactly the visible
+     * pages, re-pinning as the visible set changes.
+     */
+    suspend fun pinPages(indices: Set<Int>)
+
     /** Sizes of all pages; cheap even for hundreds of pages. */
     suspend fun pageSizes(): List<PdfPageSize>
 

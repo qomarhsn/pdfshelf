@@ -83,14 +83,9 @@ class PdfiumEngine(
         private val dispatcher: CoroutineDispatcher,
     ) : PdfSession {
 
-        // Parsed pages stay open while nearby pages render; the eldest closes on eviction.
-        private val pages = object : LinkedHashMap<Int, PdfPageKt>(OPEN_PAGES * 2, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, PdfPageKt>): Boolean {
-                if (size <= OPEN_PAGES) return false
-                eldest.value.safeClose()
-                return true
-            }
-        }
+        // Parsed pages stay open while nearby pages render; the eldest closes on eviction,
+        // but pages pinned for crop analysis (the ones on screen) are never evicted (M3).
+        private val pages = PinnedPageCache<PdfPageKt>(OPEN_PAGES) { it.safeClose() }
 
         private var closed = false
         private var sizes: List<PdfPageSize>? = null
@@ -202,9 +197,14 @@ class PdfiumEngine(
         override suspend fun close() = withContext(dispatcher) {
             if (closed) return@withContext
             closed = true
-            pages.values.forEach { it.safeClose() }
+            pages.values().forEach { it.safeClose() }
             pages.clear()
             document.close()
+        }
+
+        /** Pin/unpin the visible pages so analysis can never evict them (SPEC). */
+        override suspend fun pinPages(indices: Set<Int>) = withContext(dispatcher) {
+            pages.pin(indices)
         }
 
         /**

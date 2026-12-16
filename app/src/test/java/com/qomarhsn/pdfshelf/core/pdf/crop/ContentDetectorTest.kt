@@ -24,4 +24,20 @@ class ContentDetectorTest {
         assertTrue("paper ${d.paper}", d.paper > 200 && d.paper <= 255)
         assertTrue("rejected ${d.rejectedInk}", d.rejectedInk < 0.05f)
     }
+
+    /** Plan M1-T2: a black scanner border peels away; the box matches the borderless page. */
+    @Test
+    fun blackBorderPeelsAndBoxMatchesTheBorderlessPage() {
+        val bordered = SyntheticPages.blank(1000, 1400)
+        SyntheticPages.textBlock(bordered, left = 200, top = 300, right = 800, bottom = 1100)
+        SyntheticPages.blackBorder(bordered, thickness = 40)
+        val plain = SyntheticPages.blank(1000, 1400)
+        SyntheticPages.textBlock(plain, left = 200, top = 300, right = 800, bottom = 1100)
+
+        val d = ContentDetector.detect(bordered.data, bordered.width, bordered.height)
+        val expected = ContentDetector.detect(plain.data, plain.width, plain.height)
+
+        assertEquals(expected.box, d.box)
+        assertEquals(CropConfidence.OK, d.confidence)
+    }
 }

@@ -40,10 +40,24 @@ class PageRenderer(
         return size.width != widthPx || size.height != heightPx
     }
 
-    suspend fun page(index: Int, baseWidthPx: Int, baseHeightPx: Int): Bitmap {
+    /**
+     * The base bitmap of [index] at fit resolution, or only the [region] of it when crop
+     * margins are on (M4: the content box renders, the rest of the window is paper). The
+     * region is part of the cache key, so a cropped page and its full-page neighbour never
+     * share an entry.
+     */
+    suspend fun page(index: Int, baseWidthPx: Int, baseHeightPx: Int, region: PixelRegion? = null): Bitmap {
         val size = renderSize(baseWidthPx, baseHeightPx)
-        return pages.get("$index:${size.width}:${size.height}") {
-            renderGate.visible { session.render(index, size.width, size.height) }
+        // The uncropped key keeps its historical form; the region only appears when set.
+        val key = buildString {
+            append(index).append(':').append(size.width).append(':').append(size.height)
+            if (region != null) {
+                append(":r").append(region.left).append(',').append(region.top)
+                    .append(',').append(region.width).append(',').append(region.height)
+            }
+        }
+        return pages.get(key) {
+            renderGate.visible { session.render(index, size.width, size.height, region) }
         }
     }
 

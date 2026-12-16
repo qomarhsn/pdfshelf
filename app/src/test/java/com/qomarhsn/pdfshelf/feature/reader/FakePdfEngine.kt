@@ -43,6 +43,8 @@ class FakePdfSession(
     var isClosed = false
         private set
     val renders = mutableListOf<Int>()
+    /** Regions the renders asked for (M4 crop: the base bitmap renders the content box). */
+    val regions = mutableListOf<PixelRegion?>()
     val searches = mutableListOf<Pair<String, Boolean>>()
     /** Pin calls the reader/analysis made, recorded for crop assertions (M3). */
     val pinCalls = mutableListOf<Set<Int>>()
@@ -59,6 +61,7 @@ class FakePdfSession(
     override suspend fun render(index: Int, widthPx: Int, heightPx: Int, region: PixelRegion?): Bitmap {
         check(!isClosed) { "session closed" }
         renders += index
+        regions += region
         return TestBitmaps.anyCover
     }
 

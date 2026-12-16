@@ -10,6 +10,7 @@ import com.qomarhsn.pdfshelf.core.pdf.PageRect
 import com.qomarhsn.pdfshelf.core.pdf.PdfOutlineEntry
 import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
 import com.qomarhsn.pdfshelf.core.pdf.SearchHit
+import com.qomarhsn.pdfshelf.core.pdf.crop.CropWindow
 
 /** Lifecycle of an open attempt; the screen shows exactly one of these. */
 enum class ReaderPhase { LOADING, PASSWORD, MISSING, CORRUPT, TOO_LARGE, READY }
@@ -106,6 +107,10 @@ data class ReaderUiState(
     val prevBook: SiblingBook? = null,
     /** The book after this one in the category's list order; null disables the button. */
     val nextBook: SiblingBook? = null,
+    /** "Crop margins" is on for this book (M4); drives the Display-sheet switch. */
+    val cropEnabled: Boolean = false,
+    /** One window per page (planner output); empty = crop off. */
+    val cropWindows: List<CropWindow> = emptyList(),
 ) {
     val currentPage: Int get() = position.page
 

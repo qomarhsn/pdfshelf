@@ -4,12 +4,10 @@ import com.qomarhsn.pdfshelf.core.pdf.PageRect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -47,28 +45,35 @@ class CropAnalyzer(
         currentVisible = pages
     }
 
-    /** Re-orders the queue for a new reading position and keeps the worker alive for it. */
+    /** Pre-populates results (a cache hit): seeded pages are skipped and never re-analysed. */
+    fun seed(results: Map<Int, CropResult>) {
+        _results.update { current -> current + results }
+    }
+
+    /** Re-orders the queue for a new reading position and keeps a worker running for it. */
     fun prioritize(currentPage: Int) {
         anchor = currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
         refill()
+        ensureWorker()
     }
 
-    /** Starts the single-worker loop; safe to call again (it keeps the existing worker). */
+    /** Starts analysing; safe to call again (it keeps a live worker). */
     fun start(pageCount: Int) {
         this.pageCount = pageCount
-        if (worker != null) {
-            refill()
-            return
-        }
         refill()
+        ensureWorker()
+    }
+
+    /**
+     * One worker at a time; it EXITS when the queue drains instead of polling — an infinite
+     * idle loop would wedge any virtual-time scheduler the caller owns (found in M4: the
+     * full suite hung at 101% CPU on it). A later [prioritize] starts a fresh worker.
+     */
+    private fun ensureWorker() {
+        if (worker?.isActive == true) return
         worker = scope.launch {
-            while (isActive) {
-                val page = pending.removeFirstOrNull()
-                if (page == null) {
-                    // Queue drained; stay alive for later prioritize() calls.
-                    delay(25)
-                    continue
-                }
+            while (true) {
+                val page = pending.removeFirstOrNull() ?: break
                 if (page in _results.value) continue
                 gate.awaitIdle(timeoutMs = 2_000)
                 pin(currentVisible)

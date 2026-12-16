@@ -24,6 +24,7 @@ import com.qomarhsn.pdfshelf.core.pdf.PdfInspector
 import com.qomarhsn.pdfshelf.core.pdf.PdfOutlineEntry
 import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
 import com.qomarhsn.pdfshelf.core.pdf.SearchHit
+import com.qomarhsn.pdfshelf.core.pdf.crop.SyntheticPages
 import com.qomarhsn.pdfshelf.core.saf.Fingerprinter
 import com.qomarhsn.pdfshelf.core.saf.SafFileMeta
 import com.qomarhsn.pdfshelf.core.saf.SafGateway
@@ -131,6 +132,8 @@ class ReaderViewModelTest {
         uri: String? = null,
         relink: RelinkUseCase? = null,
         thumbs: PageThumbStore? = null,
+        cropCache: com.qomarhsn.pdfshelf.core.pdf.crop.CropCache? = null,
+        cropSource: com.qomarhsn.pdfshelf.core.pdf.crop.CropSource? = null,
     ): ReaderViewModel =
         ReaderViewModel(
             initialBookId = bookId,
@@ -142,6 +145,10 @@ class ReaderViewModelTest {
             relinkUseCase = relink,
             rendererFactory = { session, sizes -> PageRenderer(session, sizes, FakeBitmapCache(), FakeBitmapCache()) },
             pageThumbs = thumbs,
+            cropCache = cropCache,
+            cropSourceFactory = cropSource?.let { source ->
+                { _ -> source }
+            } ?: { session -> com.qomarhsn.pdfshelf.core.pdf.crop.PdfiumCropSource(session) },
         ).also { vm -> store.put(vm, vm) }
 
     /** A relink use case over the fakes, keyed by uri: the fingerprint a pick resolves to. */
@@ -940,6 +947,154 @@ class ReaderViewModelTest {
         assertNull(state.prevBook)
         assertEquals(SiblingBook("c", "Gamma"), state.nextBook)
     }
+
+    // ---- Crop margins (M4-T3) -------------------------------------------------------
+
+    @Test
+    fun `toggling crop persists per book, builds windows and clears them on off`() = runTest(dispatcher) {
+        book("b1")
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }))
+        val source = SyntheticCropSource()
+        val cache = com.qomarhsn.pdfshelf.core.pdf.crop.CropCache(tmp.newFolder())
+        val settingsRepo = settings()
+        val vm = ReaderViewModel(
+            initialBookId = "b1",
+            externalUri = null,
+            repository = repository(),
+            settings = settingsRepo,
+            addBooks = null,
+            appScope = appScope,
+            rendererFactory = { session, sizes -> PageRenderer(session, sizes, FakeBitmapCache(), FakeBitmapCache()) },
+            cropCache = cache,
+            cropSourceFactory = { _ -> source },
+        ).also { created -> store.put(created, created) }
+        vm.awaitPhase(ReaderPhase.READY)
+
+        vm.setCropMargins(true)
+        awaitTrue { vm.state.value.cropWindows.isNotEmpty() }
+        assertTrue(vm.state.value.cropEnabled)
+        assertEquals("every page gets a window", 20, vm.state.value.cropWindows.size)
+        assertTrue("the switch persists per book", settingsRepo.cropBooks.first() == setOf("b1"))
+        assertTrue("the analyzer rendered pages", source.renders.isNotEmpty())
+
+        vm.setCropMargins(false)
+        awaitTrue { vm.state.value.cropWindows.isEmpty() }
+        assertFalse(vm.state.value.cropEnabled)
+        awaitReal { while (settingsRepo.cropBooks.first().isNotEmpty()) delay(10) }
+        assertTrue(settingsRepo.cropBooks.first().isEmpty())
+    }
+
+    @Test
+    fun `cached results produce windows immediately and skip analysis`() = runTest(dispatcher) {
+        book("b1")
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }))
+        val cache = com.qomarhsn.pdfshelf.core.pdf.crop.CropCache(tmp.newFolder())
+        val settingsRepo = settings()
+        settingsRepo.setCropEnabled("b1", true)
+        cache.save(
+            "b1",
+            com.qomarhsn.pdfshelf.core.pdf.crop.CropBookDto(
+                fingerprint = "fp-b1",
+                version = com.qomarhsn.pdfshelf.core.pdf.crop.CropCache.VERSION,
+                w = 120f,
+                pages = (0 until 20).map { page ->
+                    com.qomarhsn.pdfshelf.core.pdf.crop.CropPageDto(
+                        page = page,
+                        box = com.qomarhsn.pdfshelf.core.pdf.crop.CropBoxDto(0.2f, 0.2f, 0.6f, 0.7f),
+                        paper = 250,
+                        confidence = "OK",
+                        rejectedInk = 0f,
+                    )
+                },
+            ),
+        )
+        val source = SyntheticCropSource()
+        val vm = ReaderViewModel(
+            initialBookId = "b1",
+            externalUri = null,
+            repository = repository(),
+            settings = settingsRepo,
+            addBooks = null,
+            appScope = appScope,
+            rendererFactory = { session, sizes -> PageRenderer(session, sizes, FakeBitmapCache(), FakeBitmapCache()) },
+            cropCache = cache,
+            cropSourceFactory = { _ -> source },
+        ).also { created -> store.put(created, created) }
+        vm.awaitPhase(ReaderPhase.READY)
+
+        awaitTrue { vm.state.value.cropWindows.isNotEmpty() }
+        assertTrue(vm.state.value.cropEnabled)
+        assertEquals("windows come from the cache", 0.2f, vm.state.value.cropWindows[0].content!!.left, 1e-3f)
+        // A bounded advance: the analyzer's idle worker polls forever (delay 25), so
+        // advanceUntilIdle would never run out of virtual time here.
+        advanceTimeBy(300)
+        runCurrent()
+        assertEquals("cached pages are not re-analysed", 0, source.renders.size)
+    }
+
+    @Test
+    fun `results for visible pages are deferred until they are hidden`() = runTest(dispatcher) {
+        book("b1")
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }))
+        val source = SyntheticCropSource()
+        val vm = ReaderViewModel(
+            initialBookId = "b1",
+            externalUri = null,
+            repository = repository(),
+            settings = settings(),
+            addBooks = null,
+            appScope = appScope,
+            rendererFactory = { session, sizes -> PageRenderer(session, sizes, FakeBitmapCache(), FakeBitmapCache()) },
+            cropCache = com.qomarhsn.pdfshelf.core.pdf.crop.CropCache(tmp.newFolder()),
+            cropSourceFactory = { _ -> source },
+        ).also { created -> store.put(created, created) }
+        vm.awaitPhase(ReaderPhase.READY)
+        vm.setCropMargins(true)
+        vm.setCropVisiblePages(setOf(5))
+        awaitTrue { source.renders.contains(5) }
+        awaitTrue { vm.state.value.cropWindows.isNotEmpty() }
+        // A bounded advance: the analyzer's idle worker polls delay(25) forever, so
+        // advanceUntilIdle would spin the virtual clock endlessly (Review Focus: no hangs).
+        advanceTimeBy(300)
+        runCurrent()
+
+        assertEquals(
+            "a visible page keeps the whole-page fallback while analysis lands",
+            200,
+            vm.state.value.cropWindows[5].widthPt,
+        )
+        // Off screen: the real window applies (content 0.2..0.6 of 200pt < the whole page).
+        vm.setCropVisiblePages(emptySet())
+        awaitTrue { vm.state.value.cropWindows[5].widthPt != 200 }
+        // Leave the analyzer stopped: its idle worker polls delay(25) forever, which would
+        // wedge runTest's scheduler drain (seen as a 101%-CPU hang in the full suite).
+        vm.setCropMargins(false)
+        advanceTimeBy(100)
+        runCurrent()
+    }
+
+    @Test
+    fun `crop off emits a reanchor jump at the current position`() = runTest(dispatcher) {
+        book("b1")
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }))
+        val vm = ReaderViewModel(
+            initialBookId = "b1",
+            externalUri = null,
+            repository = repository(),
+            settings = settings(),
+            addBooks = null,
+            appScope = appScope,
+            rendererFactory = { session, sizes -> PageRenderer(session, sizes, FakeBitmapCache(), FakeBitmapCache()) },
+            cropCache = com.qomarhsn.pdfshelf.core.pdf.crop.CropCache(tmp.newFolder()),
+            cropSourceFactory = { _ -> SyntheticCropSource() },
+        ).also { created -> store.put(created, created) }
+        vm.awaitPhase(ReaderPhase.READY)
+        vm.updatePosition(ReaderPosition(7, 0.3f))
+
+        vm.setCropMargins(false)
+
+        assertEquals(ReaderJump(7, 0.3f), vm.jumps.value)
+    }
 }
 
 /** SAF gateway fake for the reader relink test: always readable, grants are recorded. */
@@ -987,5 +1142,20 @@ private class FakePageThumbStore : PageThumbStore {
 
     override fun delete(bookId: String) {
         deleted += bookId
+    }
+}
+
+/**
+ * Crop source over synthetic pages (M4-T3): each page is a text-block scan whose box the
+ * real detector finds deterministically.
+ */
+private class SyntheticCropSource : com.qomarhsn.pdfshelf.core.pdf.crop.CropSource {
+    val renders = mutableListOf<Int>()
+
+    override suspend fun gray(index: Int, longEdge: Int): com.qomarhsn.pdfshelf.core.pdf.crop.GrayPage? {
+        renders += index
+        val img = com.qomarhsn.pdfshelf.core.pdf.crop.GrayImage(200, 300).also { it.fill(1f) }
+        SyntheticPages.textBlock(img, left = 40, top = 60, right = 120, bottom = 210)
+        return com.qomarhsn.pdfshelf.core.pdf.crop.GrayPage(img.data, img.width, img.height)
     }
 }

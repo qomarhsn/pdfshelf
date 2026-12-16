@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -170,5 +171,21 @@ class CropAnalyzerTest {
         advanceTimeBy(500)
         runCurrent()
         assertEquals("no renders after stop", done, source.rendered.size)
+    }
+
+    @Test
+    fun seededPagesAreSkippedAndKeptInTheResults() = runTest {
+        val source = FakeSource(pageCount = 4)
+        val pins = mutableListOf<Set<Int>>()
+        val analyzer = analyzer(this, source, pins)
+        // A cache hit: page 2 is already analysed, so neither a render nor a re-detect happens.
+        analyzer.seed(mapOf(2 to CropResult(2, PageRect(0.3f, 0.3f, 0.6f, 0.6f), 240, CropConfidence.OK, 0f)))
+        analyzer.start(4)
+        advanceTimeBy(500)
+        runCurrent()
+
+        assertFalse(source.rendered.contains(2))
+        assertEquals("seeded result survives", 0.3f, analyzer.results.value.getValue(2).box.left, 1e-4f)
+        assertEquals(3, source.rendered.size)
     }
 }

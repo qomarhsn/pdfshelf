@@ -18,6 +18,7 @@ import com.qomarhsn.pdfshelf.core.pdf.PageThumbFiles
 import com.qomarhsn.pdfshelf.core.pdf.PageThumbStore
 import com.qomarhsn.pdfshelf.core.pdf.PdfSession
 import com.qomarhsn.pdfshelf.core.pdf.SearchHit
+import com.qomarhsn.pdfshelf.core.pdf.crop.CropWindow
 import com.qomarhsn.pdfshelf.feature.library.AddBooksUseCase
 import com.qomarhsn.pdfshelf.feature.library.AddResult
 import com.qomarhsn.pdfshelf.feature.books.BookQuery
@@ -71,6 +72,11 @@ class ReaderViewModel(
     private val initialCategoryId: String? = null,
     /** Current-page thumb cache (user-approved UI-6); null in tests that do not use it. */
     private val pageThumbs: PageThumbStore? = null,
+    /** Crop-margin cache (M4); null in tests that do not use crop. */
+    private val cropCache: com.qomarhsn.pdfshelf.core.pdf.crop.CropCache? = null,
+    /** Where analysis pages come from; injectable so tests use synthetic pages. */
+    private val cropSourceFactory: (PdfSession) -> com.qomarhsn.pdfshelf.core.pdf.crop.CropSource =
+        { session -> com.qomarhsn.pdfshelf.core.pdf.crop.PdfiumCropSource(session) },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ReaderUiState())
@@ -91,6 +97,12 @@ class ReaderViewModel(
     private var lastPassword: String? = null
     private var trueBlackSeeded = false
     private var searchJob: Job? = null
+
+    /** Crop-margin analysis for the open book (M4); null while crop is off. */
+    private var cropAnalyzer: com.qomarhsn.pdfshelf.core.pdf.crop.CropAnalyzer? = null
+    private var cropJob: Job? = null
+    private val cropResults = MutableStateFlow<Map<Int, com.qomarhsn.pdfshelf.core.pdf.crop.CropResult>>(emptyMap())
+    private var cropVisiblePages: Set<Int> = emptySet()
 
     /** Reattach a missing book to a picked file and open it again (PRD F3). */
     fun relink(uri: String) {
@@ -270,6 +282,13 @@ class ReaderViewModel(
             repository.touchOpened(book.id)
             lastSaved = restored
         }
+        // Crop margins (M4): the switch follows the persisted per-book set; a hit seeds the
+        // analyzer from the cache so pages skip straight to their windows.
+        val cropWanted = book != null && settings.cropBooks.first().contains(book.id)
+        _state.update { it.copy(cropEnabled = cropWanted) }
+        if (cropWanted && book != null) {
+            startCrop(book.id)
+        }
         previous?.let { old -> appScope.launch { old.close() } }
     }
 
@@ -319,6 +338,7 @@ class ReaderViewModel(
     fun updatePosition(position: ReaderPosition) {
         _state.update { it.copy(position = position) }
         pendingSave.value = position
+        cropAnalyzer?.prioritize(position.page)
     }
 
     /** Writes the pending position right away (on stop and on clear); unchanged values are skipped. */
@@ -404,6 +424,111 @@ class ReaderViewModel(
     fun setTrueBlack(enabled: Boolean) = _state.update { it.copy(trueBlack = enabled) }
 
     fun setKeepScreenOn(enabled: Boolean) = viewModelScope.launch { settings.setKeepScreenOn(enabled) }
+
+    // ---- Crop margins (M4) ----------------------------------------------------------
+
+    /**
+     * The Display-sheet switch (SPEC Reader integration): persists per book, starts or stops
+     * the analysis, and on off re-anchors the reader at the current full-page position so
+     * toggling keeps the same place in the book. Library books only — a URI document has no
+     * book row to persist the choice.
+     */
+    fun setCropMargins(enabled: Boolean) {
+        val bookId = currentBookId.value ?: return
+        _state.update { it.copy(cropEnabled = enabled) }
+        viewModelScope.launch { settings.setCropEnabled(bookId, enabled) }
+        if (enabled) {
+            startCrop(bookId)
+        } else {
+            stopCrop(reanchor = true)
+        }
+    }
+
+    /** The pages currently composed on screen (readers report them): they are pinned and
+     *  their boxes never change while visible (SPEC: resolve before first draw). */
+    fun setCropVisiblePages(pages: Set<Int>) {
+        if (pages == cropVisiblePages) return
+        cropVisiblePages = pages
+        rebuildCropWindows()
+    }
+
+    private fun startCrop(bookId: String) {
+        val open = session ?: return
+        val sizes = _state.value.pageSizes
+        if (sizes.isEmpty()) return
+        cropJob?.cancel()
+        cropJob = viewModelScope.launch {
+            val analyzer = com.qomarhsn.pdfshelf.core.pdf.crop.CropAnalyzer(
+                source = cropSourceFactory(open),
+                scope = viewModelScope,
+                gate = _renderer.value?.renderGate ?: com.qomarhsn.pdfshelf.core.pdf.crop.RenderGate(),
+                pin = { visible -> open.pinPages(visible) },
+            )
+            cropAnalyzer = analyzer
+            val cache = cropCache
+            if (cache != null) {
+                val bookRow = repository.book(bookId)
+                val fingerprint = bookRow?.fingerprint
+                if (fingerprint != null) {
+                    cache.load(bookId, fingerprint)?.let { cached ->
+                        val seeded = cache.toResults(cached).associateBy { it.page }
+                        // Seed BEFORE start: cached pages enter the analyzer's results, so
+                        // its queue skips them and the windows come straight from the cache.
+                        analyzer.seed(seeded)
+                        cropResults.value = seeded
+                        rebuildCropWindows()
+                    }
+                }
+            }
+            launch {
+                analyzer.results.collect { results ->
+                    cropResults.value = results
+                    rebuildCropWindows()
+                }
+            }
+            analyzer.start(pageCount = sizes.size)
+            analyzer.prioritize(_state.value.currentPage)
+        }
+    }
+
+    private fun stopCrop(reanchor: Boolean) {
+        cropJob?.cancel()
+        cropJob = null
+        cropAnalyzer?.stop()
+        cropAnalyzer = null
+        cropResults.value = emptyMap()
+        rebuildCropWindows()
+        if (reanchor) {
+            val position = _state.value.position
+            _jumps.value = ReaderJump(position.page, position.offset)
+        }
+    }
+
+    /**
+     * Windows from everything analysed so far. Pages the reader reports visible keep their
+     * current window (or the whole-page fallback) until they leave the screen — a box never
+     * changes under a drawn page (SPEC: never change a box that is already on screen, no
+     * scroll jumps from late results).
+     */
+    private fun rebuildCropWindows() {
+        val sizes = _state.value.pageSizes
+        if (sizes.isEmpty()) return
+        val previous = _state.value.cropWindows
+        val windows = com.qomarhsn.pdfshelf.core.pdf.crop.CropPlanner
+            .windows(cropResults.value.values.toList(), sizes)
+            .toMutableList()
+        for (page in cropVisiblePages) {
+            if (page >= windows.size) continue
+            windows[page] = previous.getOrNull(page) ?: CropWindow(
+                page = page,
+                region = com.qomarhsn.pdfshelf.core.pdf.PageRect(0f, 0f, 1f, 1f),
+                widthPt = sizes[page].widthPt,
+                heightPt = sizes[page].heightPt,
+                content = com.qomarhsn.pdfshelf.core.pdf.PageRect(0f, 0f, 1f, 1f),
+            )
+        }
+        _state.update { it.copy(cropWindows = windows) }
+    }
 
     // ---- Chrome and sheets ----------------------------------------------------------
 
@@ -651,6 +776,9 @@ class ReaderViewModel(
     override fun onCleared() {
         flush()
         searchJob?.cancel()
+        cropJob?.cancel()
+        cropAnalyzer?.stop()
+        cropAnalyzer = null
         val open = session
         session = null
         _renderer.value?.clear()

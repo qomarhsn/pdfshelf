@@ -25,6 +25,9 @@ class PageRenderer(
     private val tiles: BitmapCache,
     /** ARGB bytes one page bitmap may take; half of the page cache budget by default. */
     private val maxPageBytes: Int = defaultMaxPageBytes(PageBitmapCache.pagesBudget()),
+    /** Counts visible renders so crop analysis can yield to them (M3). */
+    val renderGate: com.qomarhsn.pdfshelf.core.pdf.crop.RenderGate =
+        com.qomarhsn.pdfshelf.core.pdf.crop.RenderGate(),
 ) {
 
     /** Pixel size page is rendered at for a layout of [widthPx] x [heightPx]: capped, aspect kept. */
@@ -40,14 +43,14 @@ class PageRenderer(
     suspend fun page(index: Int, baseWidthPx: Int, baseHeightPx: Int): Bitmap {
         val size = renderSize(baseWidthPx, baseHeightPx)
         return pages.get("$index:${size.width}:${size.height}") {
-            session.render(index, size.width, size.height)
+            renderGate.visible { session.render(index, size.width, size.height) }
         }
     }
 
     /** One tile ([region] of the zoomed page) of page [index]; [zoomTag] keys the zoom level. */
     suspend fun tile(index: Int, drawWidthPx: Int, drawHeightPx: Int, region: PixelRegion, zoomTag: String): Bitmap =
         tiles.get("$index:$zoomTag:${region.left},${region.top} ${region.width}x${region.height}") {
-            session.render(index, drawWidthPx, drawHeightPx, region)
+            renderGate.visible { session.render(index, drawWidthPx, drawHeightPx, region) }
         }
 
     fun clear() {

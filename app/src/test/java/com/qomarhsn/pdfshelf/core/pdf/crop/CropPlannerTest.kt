@@ -89,4 +89,115 @@ class CropPlannerTest {
         val results = (0 until 30).map { result(it) } // 0.4 x 595 = 238pt
         assertEquals(238f, CropPlanner.bookWidth(results, a4)!!, 0.5f)
     }
+
+    // ---- M3-T2: windows ---------------------------------------------------------------
+
+    private val small = List(10) { PdfPageSize(1000, 1400) }
+
+    private fun allText(n: Int, left: Float = 0.1f, top: Float = 0.2f, width: Float = 0.4f) =
+        (0 until n).map { result(it, left = left, top = top, width = width) }
+
+    @Test
+    fun windowWidthIsMaxOfBookWidthAndContentWidth() {
+        val sixty = List(60) { PdfPageSize(1000, 1400) }
+        // Content width 300pt everywhere -> W = 300 -> window 300 (page 34 is one of the 18
+        // evenly spread samples).
+        val results = allText(60, width = 0.3f)
+        val windows = CropPlanner.windows(results, sixty)
+        assertEquals(300, windows[34].widthPt)
+        // One wide page (600pt content) that is NOT among the samples: its own window is
+        // 600, the sampled neighbours stay 300 — text size is constant, the wide page shrinks.
+        val withWide = results.toMutableList().also { it[30] = result(30, width = 0.6f) }
+        val wide = CropPlanner.windows(withWide, sixty)
+        assertEquals(600, wide[30].widthPt)
+        assertEquals(300, wide[34].widthPt)
+    }
+
+    @Test
+    fun windowHeightIsTheContentHeight() {
+        val windows = CropPlanner.windows(allText(10, top = 0.2f, width = 0.4f), small)
+        // height 0.6 x 1400 = 840pt
+        assertEquals(840, windows[3].heightPt)
+    }
+
+    @Test
+    fun placementFollowsSameParityMedianAndClampsInsideTheWindow() {
+        // Odd pages sit further left; page 3 (odd) should follow the odd median, not page 2.
+        val results = (0 until 10).map { page ->
+            if (page % 2 == 1) result(page, left = 0.1f) else result(page, left = 0.2f)
+        }
+        val windows = CropPlanner.windows(results, small)
+        // W = 400, content 400 -> window = content; median left 0.1x1000 = 100pt -> region.left = 0.1
+        assertEquals(0.1f, windows[3].region.left, 1e-3f)
+        // Even page: median left 0.2x1000 = 200pt
+        assertEquals(0.2f, windows[2].region.left, 1e-3f)
+    }
+
+    @Test
+    fun highRejectedInkUpgradesToLowAndUnionsWithNeighbourMedianBox() {
+        // Page 3 rejected most of its ink: union with odd-neighbour median box only grows it.
+        val results = allText(10).toMutableList()
+        results[3] = result(3, left = 0.3f, top = 0.2f, width = 0.2f, height = 0.4f, rejectedInk = 0.9f)
+        val windows = CropPlanner.windows(results, small)
+        // median odd box: left 0.1, top 0.2, right 0.5, bottom 0.8; union keeps 0.1..0.5 x 0.2..0.8
+        // (page 3's box 0.3..0.5 x 0.2..0.6 is inside it) -> content width = 0.4 -> 400pt window
+        assertEquals(400, windows[3].widthPt)
+        assertEquals(0.1f, windows[3].content!!.left, 1e-3f)
+        assertEquals(0.8f, windows[3].content!!.bottom, 1e-3f)
+    }
+
+    @Test
+    fun neighbourDriftUpgradesToLowAndUnions() {
+        // Page 3's box sits 0.2 from the odd median left (0.1) -> drift > 0.12 -> LOW + union.
+        val results = allText(10).toMutableList()
+        results[3] = result(3, left = 0.3f, width = 0.4f)
+        val windows = CropPlanner.windows(results, small)
+        // union of (0.3..0.7) with median (0.1..0.5) = (0.1..0.7): width 0.6 -> window 600pt
+        assertEquals(600, windows[3].widthPt)
+        assertEquals(0.1f, windows[3].content!!.left, 1e-3f)
+    }
+
+    @Test
+    fun picturePageWindowIsTheWholePage() {
+        val results = allText(10).toMutableList()
+        results[2] = result(2, confidence = CropConfidence.PICTURE)
+        val windows = CropPlanner.windows(results, small)
+        assertEquals(1000, windows[2].widthPt)
+        assertEquals(1400, windows[2].heightPt)
+        assertEquals(0f, windows[2].region.left, 1e-4f)
+        assertEquals(1f, windows[2].region.right, 1e-4f)
+    }
+
+    @Test
+    fun blankPageWindowBorrowsMedianNeighbourHeight() {
+        val results = allText(10).toMutableList()
+        results[3] = result(3, confidence = CropConfidence.BLANK)
+        val windows = CropPlanner.windows(results, small)
+        assertEquals(null, windows[3].content)
+        // odd neighbours 1,5,7,9: height 0.6 x 1400 = 840pt
+        assertEquals(840, windows[3].heightPt)
+        // width: W = 400
+        assertEquals(400, windows[3].widthPt)
+    }
+
+    @Test
+    fun pageWithoutResultFallsBackToTheWholePage() {
+        val results = allText(10).filter { it.page != 6 }
+        val windows = CropPlanner.windows(results, small)
+        assertEquals(1000, windows[6].widthPt)
+        assertEquals(1400, windows[6].heightPt)
+    }
+
+    @Test
+    fun speckPageGetsMedianNeighbourHeightWithCenteredContent() {
+        val results = allText(10).toMutableList()
+        // A lone catch-digit on page 3, close to the odd median box (no drift) but tiny:
+        // 0.05 wide, 0.02 tall (28pt tall vs odd median 840pt).
+        results[3] = result(3, left = 0.15f, top = 0.3f, width = 0.05f, height = 0.02f)
+        val windows = CropPlanner.windows(results, small)
+        assertEquals("speck borrows neighbour height", 840, windows[3].heightPt)
+        assertEquals("content itself is kept", 0.05f, windows[3].content!!.width, 1e-4f)
+        // Centered: top = 0.3x1400 - (840-28)/2 = 420 - 406 = 14 -> fraction 0.01
+        assertEquals(14f / 1400f, windows[3].region.top, 1e-3f)
+    }
 }

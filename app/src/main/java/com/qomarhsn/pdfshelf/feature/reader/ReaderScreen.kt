@@ -235,6 +235,7 @@ fun ReaderScreen(
                         onPosition = viewModel::updatePosition,
                         onZoomChanged = viewModel::setZoom,
                         onPageZoomChanged = viewModel::setPageZoom,
+                        onCropVisiblePages = viewModel::setCropVisiblePages,
                         onLongPress = viewModel::beginSelection,
                         onSelectionDrag = { start, page, x, y ->
                             if (start) viewModel.dragSelectionStart(page, x, y) else viewModel.dragSelectionEnd(page, x, y)
@@ -359,11 +360,14 @@ fun ReaderScreen(
                 night = state.night,
                 trueBlack = state.trueBlack,
                 keepScreenOn = state.keepScreenOn,
+                cropMargins = state.cropEnabled,
+                cropSupported = state.inLibrary,
                 onMode = viewModel::setMode,
                 onFit = viewModel::setFit,
                 onNight = viewModel::setNight,
                 onTrueBlack = viewModel::setTrueBlack,
                 onKeepScreenOn = viewModel::setKeepScreenOn,
+                onCropMargins = viewModel::setCropMargins,
                 onDismiss = { viewModel.openSheet(null) },
             )
             ReaderSheet.JUMP -> PageJumpDialog(
@@ -418,6 +422,7 @@ internal fun ReaderPages(
     onZoomChanged: (Float) -> Unit,
     onPageZoomChanged: (Int, Float) -> Unit,
     onTap: () -> Unit,
+    onCropVisiblePages: (Set<Int>) -> Unit = {},
     modifier: Modifier = Modifier,
     onLongPress: (Int, Float, Float) -> Unit = { _, _, _ -> },
     onSelectionDrag: (Boolean, Int, Float, Float) -> Unit = { _, _, _, _ -> },
@@ -454,6 +459,8 @@ internal fun ReaderPages(
             highlights = marks,
             searchMarks = searchMarks,
             selection = state.selection,
+            cropWindows = state.cropWindows,
+            onCropVisiblePages = onCropVisiblePages,
             onLongPress = onLongPress,
             onSelectionDrag = onSelectionDrag,
             jumps = jumps,

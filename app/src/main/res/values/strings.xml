@@ -191,6 +191,7 @@
     <string name="reader_display_night">Night mode</string>
     <string name="reader_display_true_black">True black</string>
     <string name="reader_display_keep_screen_on">Keep screen on</string>
+    <string name="reader_display_crop_margins">Crop margins</string>
     <string name="reader_jump_title">Go to page</string>
     <string name="reader_jump_field">Page</string>
     <string name="reader_jump_range">Between 1 and %1$d</string>

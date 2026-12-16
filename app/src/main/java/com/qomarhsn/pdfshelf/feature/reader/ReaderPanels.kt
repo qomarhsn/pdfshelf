@@ -435,7 +435,7 @@ fun BookmarkLabelDialog(bookmark: BookmarkEntity, onSave: (String?) -> Unit, onD
     )
 }
 
-/** Display settings (PRD F5 / F12): mode, fit, night, true black, keep screen on. Plain rows. */
+/** Display settings (PRD F5 / F12): mode, fit, night, true black, keep screen on, crop margins. Plain rows. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DisplaySheet(
@@ -444,11 +444,14 @@ fun DisplaySheet(
     night: Boolean,
     trueBlack: Boolean,
     keepScreenOn: Boolean,
+    cropMargins: Boolean,
+    cropSupported: Boolean,
     onMode: (com.qomarhsn.pdfshelf.core.datastore.ReadingMode) -> Unit,
     onFit: (PageFit) -> Unit,
     onNight: (Boolean) -> Unit,
     onTrueBlack: (Boolean) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
+    onCropMargins: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -486,6 +489,9 @@ fun DisplaySheet(
             SwitchRow(stringResource(R.string.reader_display_night), night, onNight)
             SwitchRow(stringResource(R.string.reader_display_true_black), trueBlack, onTrueBlack, enabled = night)
             SwitchRow(stringResource(R.string.reader_display_keep_screen_on), keepScreenOn, onKeepScreenOn)
+            // Per book: a document opened by URI has no book row, so the choice cannot
+            // persist — the switch is disabled there (approved for v1).
+            SwitchRow(stringResource(R.string.reader_display_crop_margins), cropMargins, onCropMargins, enabled = cropSupported)
         }
     }
 }

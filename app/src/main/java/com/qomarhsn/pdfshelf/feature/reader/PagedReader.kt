@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import com.qomarhsn.pdfshelf.core.pdf.PixelRegion
 import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
 import com.qomarhsn.pdfshelf.core.pdf.TileMath
+import com.qomarhsn.pdfshelf.core.pdf.crop.CropWindow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
@@ -46,6 +47,8 @@ fun PagedReader(
     highlights: List<HighlightMark>,
     searchMarks: List<SearchMark>,
     selection: TextSelection?,
+    cropWindows: List<CropWindow>,
+    onCropVisiblePages: (Set<Int>) -> Unit,
     onLongPress: (page: Int, x: Float, y: Float) -> Unit,
     onSelectionDrag: (start: Boolean, page: Int, x: Float, y: Float) -> Unit,
     jumps: StateFlow<ReaderJump?>,
@@ -59,12 +62,31 @@ fun PagedReader(
         val viewportW = constraints.maxWidth
         val viewportH = constraints.maxHeight
         val pageSizes = renderer.pageSizes
-        val baseSizes = remember(pageSizes, viewportW, viewportH, fit) {
-            pageSizes.map { ReaderGeometry.displaySize(it, viewportW, viewportH, fit, 1f) }
+        val hasCrop = cropWindows.isNotEmpty()
+        // Crop on: the window replaces the page in layout (SPEC "item and fit sizes come
+        // from the window"); crop off: today's page-fit sizes.
+        val baseSizes = remember(pageSizes, viewportW, viewportH, fit, cropWindows) {
+            pageSizes.mapIndexed { index, size ->
+                val window = cropWindows.getOrNull(index)
+                if (window != null) {
+                    ReaderGeometry.displaySize(window.pageSize, viewportW, viewportH, fit, 1f)
+                } else {
+                    ReaderGeometry.displaySize(size, viewportW, viewportH, fit, 1f)
+                }
+            }
         }
+        // Which pages are composed (settled page ± the pager's off-screen neighbours): the
+        // ViewModel defers their crop boxes and pins them in the engine cache.
         val pagerState = rememberPagerState(
             initialPage = initialPage.coerceIn(0, (pageSizes.size - 1).coerceAtLeast(0)),
         ) { pageSizes.size }
+        LaunchedEffect(hasCrop) {
+            snapshotFlow { pagerState.settledPage }.collect { settled ->
+                onCropVisiblePages(
+                    if (hasCrop) ((settled - 1)..(settled + 1)).toSet() else emptySet(),
+                )
+            }
+        }
 
         LaunchedEffect(pagerState) {
             snapshotFlow { pagerState.settledPage }.collect { onPosition(ReaderPosition(it, 0f)) }
@@ -89,6 +111,7 @@ fun PagedReader(
                 renderer = renderer,
                 page = page,
                 pageSize = pageSizes[page],
+                window = cropWindows.getOrNull(page),
                 baseWidth = baseSizes[page].width,
                 baseHeight = baseSizes[page].height,
                 initialZoom = pageZoom[page] ?: 1f,
@@ -114,6 +137,7 @@ private fun PagedPage(
     renderer: PageRenderer,
     page: Int,
     pageSize: PdfPageSize,
+    window: CropWindow?,
     baseWidth: Int,
     baseHeight: Int,
     initialZoom: Float,
@@ -134,14 +158,20 @@ private fun PagedPage(
     // Page top-left on screen relative to its centred rest position.
     var pan by remember(page) { mutableStateOf(Offset.Zero) }
     LaunchedEffect(zoom) { onZoomChanged(zoom) }
-    val display = ReaderGeometry.displaySize(pageSize, viewportW, viewportH, fit, zoom)
+    // Crop on: the item shows the window; crop off: the page itself (identical shapes then).
+    val layoutSize = window?.let { windowSize ->
+        ReaderGeometry.displaySize(windowSize.pageSize, viewportW, viewportH, fit, zoom)
+    } ?: ReaderGeometry.displaySize(pageSize, viewportW, viewportH, fit, zoom)
+    val placement = remember(window, pageSize, baseWidth, fit, viewportW, viewportH) {
+        ReaderGeometry.cropPlacement(window, pageSize, itemWidth = baseWidth)
+    }
     val settledZoom by produceState(initialValue = zoom, zoom) {
         snapshotFlow { zoom }.debounce(ZOOM_SETTLE_MS_PAGED).collect { value = it }
     }
-    val centerX = (viewportW - display.width) / 2
-    val centerY = (viewportH - display.height) / 2
-    val maxX = ((display.width - viewportW) / 2).coerceAtLeast(0)
-    val maxY = ((display.height - viewportH) / 2).coerceAtLeast(0)
+    val centerX = (viewportW - layoutSize.width) / 2
+    val centerY = (viewportH - layoutSize.height) / 2
+    val maxX = ((layoutSize.width - viewportW) / 2).coerceAtLeast(0)
+    val maxY = ((layoutSize.height - viewportH) / 2).coerceAtLeast(0)
 
     fun clampPan(value: Offset): Offset =
         Offset(value.x.coerceIn(-maxX.toFloat(), maxX.toFloat()), value.y.coerceIn(-maxY.toFloat(), maxY.toFloat()))
@@ -154,9 +184,10 @@ private fun PagedPage(
             centroid.y - (centroid.y - topLeft.y) * (newZoom / zoom),
         )
         zoom = newZoom
-        val newCenter = ReaderGeometry.displaySize(pageSize, viewportW, viewportH, fit, newZoom).let {
-            Offset((viewportW - it.width) / 2f, (viewportH - it.height) / 2f)
-        }
+        val shownSize = window?.let { windowSize ->
+            ReaderGeometry.displaySize(windowSize.pageSize, viewportW, viewportH, fit, newZoom)
+        } ?: ReaderGeometry.displaySize(pageSize, viewportW, viewportH, fit, newZoom)
+        val newCenter = Offset((viewportW - shownSize.width) / 2f, (viewportH - shownSize.height) / 2f)
         pan = clampPan(scaled - newCenter)
     }
 
@@ -164,10 +195,30 @@ private fun PagedPage(
     val top = (centerY + pan.y).roundToInt()
     val visibleLeft = (-left).coerceAtLeast(0)
     val visibleTop = (-top).coerceAtLeast(0)
-    val visibleRight = (viewportW - left).coerceIn(0, display.width)
-    val visibleBottom = (viewportH - top).coerceIn(0, display.height)
+    val visibleRight = (viewportW - left).coerceIn(0, layoutSize.width)
+    val visibleBottom = (viewportH - top).coerceIn(0, layoutSize.height)
+
+    // The tile viewport in zoomed FULL-PAGE pixels (SPEC: the intersection of screen and
+    // content box). Uncropped, item pixels are page pixels and this is today's region.
     val viewportZoomed = if (visibleRight > visibleLeft && visibleBottom > visibleTop) {
-        PixelRegion(visibleLeft, visibleTop, visibleRight - visibleLeft, visibleBottom - visibleTop)
+        val full = placement?.takeIf { it.box != null }
+        if (full == null) {
+            PixelRegion(visibleLeft, visibleTop, visibleRight - visibleLeft, visibleBottom - visibleTop)
+        } else {
+            val box = full.box!!
+            // Item pixels at [zoom] -> page pixels at 1 (the page sits at [offset]) ->
+            // clamp to the content box -> tile pixels (page px x [settledZoom]).
+            fun toPagePx(v: Int, axisOffset: Int): Float = (v - axisOffset * zoom) / zoom
+            fun low(v: Int, axisOffset: Int, edge: Float): Int =
+                (toPagePx(v, axisOffset).coerceAtLeast(edge) * settledZoom).roundToInt()
+            fun high(v: Int, axisOffset: Int, edge: Float): Int =
+                (toPagePx(v, axisOffset).coerceAtMost(edge) * settledZoom).roundToInt()
+            val l = low(visibleLeft, full.offset.x, box.left * full.pageWidth)
+            val t = low(visibleTop, full.offset.y, box.top * full.pageHeight)
+            val r = high(visibleRight, full.offset.x, box.right * full.pageWidth)
+            val b = high(visibleBottom, full.offset.y, box.bottom * full.pageHeight)
+            if (r > l && b > t) PixelRegion(l, t, r - l, b - t) else null
+        }
     } else {
         null
     }
@@ -203,15 +254,16 @@ private fun PagedPage(
         PageCanvas(
             renderer = renderer,
             page = page,
-            layoutWidth = baseWidth,
-            layoutHeight = baseHeight,
-            baseWidth = baseWidth,
-            baseHeight = baseHeight,
+            layoutWidth = layoutSize.width,
+            layoutHeight = layoutSize.height,
+            baseWidth = placement?.pageWidth ?: baseWidth,
+            baseHeight = placement?.pageHeight ?: baseHeight,
             viewportZoomed = viewportZoomed,
             tileZoom = settledZoom,
             showTiles = TileMath.usesTiles(zoom),
             night = night,
             trueBlack = trueBlack,
+            crop = placement,
             highlights = highlights,
             hits = hits,
             selection = selection,

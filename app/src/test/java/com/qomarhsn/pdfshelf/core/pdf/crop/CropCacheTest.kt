@@ -96,4 +96,16 @@ class CropCacheTest {
         assertEquals(254, results[1].paper)
         assertEquals(0.01f, results[1].rejectedInk, 1e-6f)
     }
+
+    @Test
+    fun anUnwritableDirectoryIsSwallowedNotThrown() {
+        // The "directory" is a regular file: mkdirs and the tmp write both fail, like a full
+        // or read-only disk. The cache is best-effort and must never crash the reader.
+        val blocker = File(tempDir(), "crops").also { it.writeText("not a directory") }
+        val cache = CropCache(blocker)
+
+        cache.save("book-1", book())
+
+        assertNull(cache.load("book-1", "fp1"))
+    }
 }

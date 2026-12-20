@@ -32,12 +32,20 @@ class CropCache(private val dir: File, private val json: Json = Json { ignoreUnk
         return book
     }
 
-    /** Atomic write: tmp file + rename, so a crash mid-write never leaves a torn cache. */
+    /**
+     * Atomic write: tmp file + rename, so a crash mid-write never leaves a torn cache. The
+     * cache is best-effort: a full or unwritable disk just means the book is analysed again
+     * next time, it must never take the reader down.
+     */
     fun save(bookId: String, book: CropBookDto) {
-        dir.mkdirs()
         val tmp = File(dir, "$bookId.json.tmp")
-        tmp.writeText(json.encodeToString(CropBookDto.serializer(), book))
-        if (!tmp.renameTo(fileOf(bookId))) {
+        try {
+            dir.mkdirs()
+            tmp.writeText(json.encodeToString(CropBookDto.serializer(), book))
+            if (!tmp.renameTo(fileOf(bookId))) {
+                tmp.delete()
+            }
+        } catch (_: java.io.IOException) {
             tmp.delete()
         }
     }

@@ -861,6 +861,7 @@ class ReaderViewModel(
                     relinkUseCase = container.relinkUseCase,
                     initialCategoryId = categoryId,
                     pageThumbs = container.pageThumbStore,
+                    cropCache = container.cropCache,
                 )
             }
         }

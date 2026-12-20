@@ -56,4 +56,17 @@ class RenderGateTest {
         }
         jobs.forEach { it.join() }
     }
+
+    @Test
+    fun parallelRendersOnManyThreadsNeverLoseACount() {
+        val gate = RenderGate()
+        kotlinx.coroutines.runBlocking {
+            (1..8).map {
+                launch(kotlinx.coroutines.Dispatchers.Default) {
+                    repeat(20_000) { gate.visible { } }
+                }
+            }.forEach { it.join() }
+        }
+        assertEquals("every enter is matched by an exit", 0, gate.active.value)
+    }
 }

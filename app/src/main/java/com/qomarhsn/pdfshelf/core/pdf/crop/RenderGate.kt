@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -22,11 +23,11 @@ class RenderGate {
 
     /** Runs one visible-page render, counting it. */
     suspend fun <T> visible(block: suspend () -> T): T {
-        _active.value += 1
+        _active.update { it + 1 }
         try {
             return block()
         } finally {
-            _active.value -= 1
+            _active.update { it - 1 }
         }
     }
 

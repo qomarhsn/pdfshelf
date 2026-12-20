@@ -490,6 +490,10 @@ class ReaderViewModel(
                 analyzer.results.collect { results ->
                     cropResults.value = results
                     rebuildCropWindows()
+                    // Planning is linear in the page count and runs here, on the main thread:
+                    // results that land meanwhile conflate into the next pass instead of
+                    // re-planning a 5000-page book for every single page.
+                    delay(CROP_REPLAN_INTERVAL_MS)
                 }
             }
             if (cache != null && fingerprint != null) {
@@ -835,6 +839,9 @@ class ReaderViewModel(
 
         /** The most often crop results are written to the cache while analysis streams in. */
         const val CROP_SAVE_INTERVAL_MS = 2_000L
+
+        /** Minimum gap between two crop re-plans while analysis streams in. */
+        const val CROP_REPLAN_INTERVAL_MS = 250L
 
         /** Matches kept per search; the search stops here and the bar reports the truncation. */
         const val MAX_SEARCH_HITS = 5_000

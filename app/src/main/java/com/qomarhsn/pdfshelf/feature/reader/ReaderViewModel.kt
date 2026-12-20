@@ -450,6 +450,7 @@ class ReaderViewModel(
     fun setCropVisiblePages(pages: Set<Int>) {
         if (pages == cropVisiblePages) return
         cropVisiblePages = pages
+        cropAnalyzer?.visiblePages(pages)
         rebuildCropWindows()
     }
 
@@ -466,6 +467,8 @@ class ReaderViewModel(
                 pin = { visible -> open.pinPages(visible) },
             )
             cropAnalyzer = analyzer
+            // Pages reported before this coroutine ran would otherwise never be pinned.
+            analyzer.visiblePages(cropVisiblePages)
             val cache = cropCache
             val fingerprint = if (cache != null) repository.book(bookId)?.fingerprint else null
             if (cache != null && fingerprint != null) {

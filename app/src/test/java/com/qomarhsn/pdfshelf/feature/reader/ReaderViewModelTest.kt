@@ -1109,6 +1109,39 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `the pages on screen are pinned while analysis renders`() = runTest(dispatcher) {
+        book("b1")
+        val session = FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) })
+        engine.outcomes += OpenOutcome.Opened(session)
+        val source = SyntheticCropSource()
+        val vm = ReaderViewModel(
+            initialBookId = "b1",
+            externalUri = null,
+            repository = repository(),
+            settings = settings(),
+            addBooks = null,
+            appScope = appScope,
+            rendererFactory = { s, sizes -> PageRenderer(s, sizes, FakeBitmapCache(), FakeBitmapCache()) },
+            cropCache = com.qomarhsn.pdfshelf.core.pdf.crop.CropCache(tmp.newFolder()),
+            cropSourceFactory = { _ -> source },
+        ).also { created -> store.put(created, created) }
+        vm.awaitPhase(ReaderPhase.READY)
+        vm.setCropMargins(true)
+        vm.setCropVisiblePages(setOf(3, 4))
+        awaitTrue { source.renders.size >= 3 }
+
+        assertEquals(
+            "analysis pins exactly what the reader reports visible",
+            true,
+            session.pinCalls.any { it == setOf(3, 4) },
+        )
+
+        vm.setCropMargins(false)
+        advanceTimeBy(100)
+        runCurrent()
+    }
+
+    @Test
     fun `crop off emits a reanchor jump at the current position`() = runTest(dispatcher) {
         book("b1")
         engine.outcomes += OpenOutcome.Opened(FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }))

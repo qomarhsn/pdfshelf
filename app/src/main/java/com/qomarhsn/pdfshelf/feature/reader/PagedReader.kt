@@ -75,16 +75,15 @@ fun PagedReader(
                 }
             }
         }
-        // Which pages are composed (settled page ± the pager's off-screen neighbours): the
-        // ViewModel defers their crop boxes and pins them in the engine cache.
+        // The pages actually on screen (one when settled, two mid-swipe): the ViewModel keeps
+        // their crop boxes unchanged while shown. Off-screen neighbours the pager pre-composes
+        // are NOT on screen, so they take their final box before the swipe reaches them.
         val pagerState = rememberPagerState(
             initialPage = initialPage.coerceIn(0, (pageSizes.size - 1).coerceAtLeast(0)),
         ) { pageSizes.size }
         LaunchedEffect(hasCrop) {
-            snapshotFlow { pagerState.settledPage }.collect { settled ->
-                onCropVisiblePages(
-                    if (hasCrop) ((settled - 1)..(settled + 1)).toSet() else emptySet(),
-                )
+            snapshotFlow { pagerState.layoutInfo.visiblePagesInfo.map { it.index }.toSet() }.collect { shown ->
+                onCropVisiblePages(if (hasCrop) shown else emptySet())
             }
         }
 

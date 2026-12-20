@@ -233,4 +233,42 @@ class CropPlannerTest {
     fun noResultsYetMeansNoWindows() {
         assertEquals(emptyList<CropWindow>(), CropPlanner.windows(emptyList(), small))
     }
+
+    // ---- Review: a window always contains its page's content box ------------------------
+
+    private fun assertContains(window: CropWindow, content: PageRect) {
+        val region = window.region
+        assertEquals("left edge", true, region.left <= content.left + 1e-3f)
+        assertEquals("right edge", true, region.right >= content.right - 1e-3f)
+        assertEquals("top edge", true, region.top <= content.top + 1e-3f)
+        assertEquals("bottom edge", true, region.bottom >= content.bottom - 1e-3f)
+    }
+
+    @Test
+    fun aPageWhoseMarginDiffersFromItsNeighboursIsNeverClipped() {
+        // Every other odd page has its text at 0.1..0.5; page 5 sits at 0.2..0.6 (a drift
+        // below the LOW threshold). Following the neighbours' median left edge alone would put
+        // the window at 0.1..0.5 and cut 0.1 of the page off its right side.
+        val results = (0 until 10).map { page ->
+            if (page == 5) result(page, left = 0.2f, width = 0.4f) else result(page, left = 0.1f, width = 0.4f)
+        }
+        val windows = CropPlanner.windows(results, small)
+        assertContains(windows[5], results[5].box)
+    }
+
+    @Test
+    fun everyWindowContainsItsContentWhateverTheMarginsDo() {
+        val random = java.util.Random(42)
+        repeat(30) {
+            val results = (0 until 12).map { page ->
+                val width = 0.25f + random.nextFloat() * 0.45f
+                val left = random.nextFloat() * (1f - width)
+                val height = 0.3f + random.nextFloat() * 0.6f
+                val top = random.nextFloat() * (1f - height)
+                result(page, left = left, top = top, width = width, height = height)
+            }
+            val windows = CropPlanner.windows(results, List(12) { PdfPageSize(1000, 1400) })
+            windows.forEachIndexed { page, window -> assertContains(window, results[page].box) }
+        }
+    }
 }

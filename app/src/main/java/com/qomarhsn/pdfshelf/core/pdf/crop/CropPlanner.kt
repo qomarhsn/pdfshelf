@@ -171,11 +171,16 @@ object CropPlanner {
             else -> contentHeightPt
         }
 
-        // Horizontal placement: follow the same-parity median, clamped so the window stays
-        // on the page and the whole content box stays inside the window.
-        val medianLeftPt = median(neighbours.map { it.result.box.left * it.size.widthPt }) ?: 0f
-        val maxLeftPt = maxOf(0f, minOf(size.widthPt - windowWidthPt, size.widthPt - contentWidthPt))
-        val leftPt = medianLeftPt.coerceIn(0f, maxLeftPt)
+        // Horizontal placement: follow the same-parity median so odd/even margins line up,
+        // but never at the price of content: the window must stay on the page AND contain
+        // the whole content box (cutting content is worse than white space). Without
+        // neighbours the content is centered in its window.
+        val contentLeftPt = box.left * size.widthPt
+        val medianLeftPt = median(neighbours.map { it.result.box.left * it.size.widthPt })
+            ?: (contentLeftPt - (windowWidthPt - contentWidthPt) / 2f)
+        val minLeftPt = maxOf(0f, box.right * size.widthPt - windowWidthPt)
+        val maxLeftPt = maxOf(minLeftPt, minOf(contentLeftPt, size.widthPt - windowWidthPt))
+        val leftPt = medianLeftPt.coerceIn(minLeftPt, maxLeftPt)
 
         val maxTopPt = maxOf(0f, size.heightPt - windowHeightPt)
         val topPt = if (speck) {

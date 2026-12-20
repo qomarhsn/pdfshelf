@@ -136,13 +136,19 @@ fun ContinuousReader(
         // its pixel offset, which now means another spot of the page, so put the reader back
         // at the full-page position it was at. [anchoring] captured it from the previous
         // layout during THIS composition, before the new heights were measured.
-        anchoring.observe(layout) {
-            val info = listState.layoutInfo
-            ReaderGeometry.currentItem(
-                info.visibleItemsInfo.map { VisibleItem(it.index, it.offset, it.size) },
-                listState.canScrollForward,
-                listState.canScrollBackward,
-            )
+        anchoring.observe(layout) { previous ->
+            val info = listState.layoutInfo.visibleItemsInfo
+            if (info.isNotEmpty()) {
+                ReaderGeometry.currentItem(
+                    info.map { VisibleItem(it.index, it.offset, it.size) },
+                    listState.canScrollForward,
+                    listState.canScrollBackward,
+                )
+            } else {
+                // Windows can land before the list has measured at all (a cached book
+                // reopening): the requested restore position is the anchor then.
+                previous.anchorAt(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            }
         }
         LaunchedEffect(cropWindows) {
             anchoring.consume()?.let { position ->
@@ -347,6 +353,10 @@ internal class ContinuousLayout(
 ) {
     private fun itemHeight(page: Int): Int = (sizes.getOrNull(page)?.height ?: 0) + gapPx
 
+    /** The list's requested first item as an anchor, for when nothing has been measured yet. */
+    fun anchorAt(index: Int, scrollOffsetPx: Int): VisibleItem =
+        VisibleItem(index, -scrollOffsetPx, itemHeight(index))
+
     /** Scroll offset inside the position's item for a FULL-PAGE position. */
     fun scrollOffsetPx(position: ReaderPosition): Int {
         val inItem = ReaderGeometry.croppedOffset(position.offset, windows.getOrNull(position.page)?.region)
@@ -367,11 +377,11 @@ internal class ContinuousLayout(
 internal class ReAnchor(private var layout: ContinuousLayout) {
     private var pending: ReaderPosition? = null
 
-    fun observe(next: ContinuousLayout, anchorItem: () -> VisibleItem?) {
+    fun observe(next: ContinuousLayout, anchorItem: (previous: ContinuousLayout) -> VisibleItem?) {
         if (next === layout) return
         val previous = layout
         layout = next
-        val item = Snapshot.withoutReadObservation(anchorItem) ?: return
+        val item = Snapshot.withoutReadObservation { anchorItem(previous) } ?: return
         val before = previous.windows.getOrNull(item.index)?.region
         val after = next.windows.getOrNull(item.index)?.region
         if (before == after) return

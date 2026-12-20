@@ -114,7 +114,7 @@ class ContinuousRegionTest {
     fun theReaderKeepsItsFullPagePlaceWhenTheAnchorWindowChanges() {
         val anchoring = ReAnchor(cropped)
         // The anchor is page 1, 100 px above the item top: item fraction 0.2 -> full page 0.35.
-        anchoring.observe(plain) { VisibleItem(1, -100, 500) }
+        anchoring.observe(plain) { _ -> VisibleItem(1, -100, 500) }
         val place = anchoring.consume()
         assertEquals(1, place?.page)
         assertEquals(0.35f, place?.offset ?: -1f, 1e-5f)
@@ -132,14 +132,25 @@ class ContinuousRegionTest {
             sizes = listOf(IntSize(720, 800), IntSize(720, 500)),
             gapPx = 8,
         )
-        anchoring.observe(next) { VisibleItem(1, -100, 500) }
+        anchoring.observe(next) { _ -> VisibleItem(1, -100, 500) }
         assertNull(anchoring.consume())
     }
 
     @Test
     fun theSameLayoutIsNotObservedTwice() {
         val anchoring = ReAnchor(cropped)
-        anchoring.observe(cropped) { error("must not read the list for an unchanged layout") }
+        anchoring.observe(cropped) { _ -> error("must not read the list for an unchanged layout") }
         assertNull(anchoring.consume())
+    }
+
+    @Test
+    fun aListThatHasNotMeasuredYetAnchorsAtItsRequestedPosition() {
+        // A cached book reopens: the list was asked for page 1 at 254 px (full-page 0.5 of the
+        // cropped item) before any item was measured, and the windows go away.
+        val anchoring = ReAnchor(cropped)
+        anchoring.observe(plain) { previous -> previous.anchorAt(index = 1, scrollOffsetPx = 254) }
+        val place = anchoring.consume()
+        assertEquals(1, place?.page)
+        assertEquals(0.5f, place?.offset ?: -1f, 1e-3f)
     }
 }

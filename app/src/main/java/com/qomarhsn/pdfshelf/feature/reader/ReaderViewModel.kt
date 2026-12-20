@@ -28,6 +28,7 @@ import com.qomarhsn.pdfshelf.feature.library.RelinkResult
 import com.qomarhsn.pdfshelf.feature.library.RelinkUseCase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -466,24 +467,43 @@ class ReaderViewModel(
             )
             cropAnalyzer = analyzer
             val cache = cropCache
-            if (cache != null) {
-                val bookRow = repository.book(bookId)
-                val fingerprint = bookRow?.fingerprint
-                if (fingerprint != null) {
-                    cache.load(bookId, fingerprint)?.let { cached ->
-                        val seeded = cache.toResults(cached).associateBy { it.page }
-                        // Seed BEFORE start: cached pages enter the analyzer's results, so
-                        // its queue skips them and the windows come straight from the cache.
-                        analyzer.seed(seeded)
-                        cropResults.value = seeded
-                        rebuildCropWindows()
-                    }
+            val fingerprint = if (cache != null) repository.book(bookId)?.fingerprint else null
+            if (cache != null && fingerprint != null) {
+                cache.load(bookId, fingerprint)?.let { cached ->
+                    val seeded = cache.toResults(cached).associateBy { it.page }
+                    // Seed BEFORE start: cached pages enter the analyzer's results, so
+                    // its queue skips them and the windows come straight from the cache.
+                    analyzer.seed(seeded)
+                    cropResults.value = seeded
+                    rebuildCropWindows()
                 }
             }
             launch {
                 analyzer.results.collect { results ->
                     cropResults.value = results
                     rebuildCropWindows()
+                }
+            }
+            if (cache != null && fingerprint != null) {
+                // Persist what has been analysed (SPEC "Cache"): without this every open
+                // re-analysed the whole book. Written as results stream in (closing the book
+                // mid-way keeps the pages done), at most every CROP_SAVE_INTERVAL_MS, and once
+                // more at the end.
+                launch {
+                    var savedCount = analyzer.results.value.size
+                    analyzer.results.collect { results ->
+                        if (results.size != savedCount) {
+                            savedCount = results.size
+                            val list = results.values.sortedBy { it.page }
+                            val width = com.qomarhsn.pdfshelf.core.pdf.crop.CropPlanner.bookWidth(list, sizes)
+                            withContext(Dispatchers.IO) {
+                                cache.save(bookId, cache.toDto(list, fingerprint, width))
+                            }
+                        }
+                        // Results that land meanwhile conflate into the next write. No timer
+                        // runs while analysis is idle.
+                        delay(CROP_SAVE_INTERVAL_MS)
+                    }
                 }
             }
             analyzer.start(pageCount = sizes.size)
@@ -804,6 +824,9 @@ class ReaderViewModel(
     companion object {
         const val SAVE_DEBOUNCE_MS = 1_000L
         const val SEARCH_DEBOUNCE_MS = 250L
+
+        /** The most often crop results are written to the cache while analysis streams in. */
+        const val CROP_SAVE_INTERVAL_MS = 2_000L
 
         /** Matches kept per search; the search stops here and the bar reports the truncation. */
         const val MAX_SEARCH_HITS = 5_000

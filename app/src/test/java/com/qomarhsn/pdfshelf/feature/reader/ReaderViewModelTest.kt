@@ -1033,6 +1033,41 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `analysed pages are written to the crop cache`() = runTest(dispatcher) {
+        book("b1")
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }))
+        val source = SyntheticCropSource()
+        val cache = com.qomarhsn.pdfshelf.core.pdf.crop.CropCache(tmp.newFolder())
+        val vm = ReaderViewModel(
+            initialBookId = "b1",
+            externalUri = null,
+            repository = repository(),
+            settings = settings(),
+            addBooks = null,
+            appScope = appScope,
+            rendererFactory = { session, sizes -> PageRenderer(session, sizes, FakeBitmapCache(), FakeBitmapCache()) },
+            cropCache = cache,
+            cropSourceFactory = { _ -> source },
+        ).also { created -> store.put(created, created) }
+        vm.awaitPhase(ReaderPhase.READY)
+
+        vm.setCropMargins(true)
+        awaitTrue { source.renders.toSet().size == 20 }
+        advanceTimeBy(ReaderViewModel.CROP_SAVE_INTERVAL_MS + 100)
+        runCurrent()
+        awaitReal { while (cache.load("b1", "fp-b1")?.pages?.size != 20) delay(10) }
+
+        val saved = cache.load("b1", "fp-b1") ?: error("not saved")
+        assertEquals((0 until 20).toList(), saved.pages.map { it.page })
+        assertEquals("book width is stored with the pages", true, saved.w != null)
+
+        // Leave the analyzer stopped (see the deferral test below).
+        vm.setCropMargins(false)
+        advanceTimeBy(100)
+        runCurrent()
+    }
+
+    @Test
     fun `results for visible pages are deferred until they are hidden`() = runTest(dispatcher) {
         book("b1")
         engine.outcomes += OpenOutcome.Opened(FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }))

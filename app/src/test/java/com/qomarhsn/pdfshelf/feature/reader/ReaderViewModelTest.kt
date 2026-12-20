@@ -1142,6 +1142,43 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `starting crop again stops the previous analyzer`() = runTest(dispatcher) {
+        book("b1")
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession(sizeList = List(6) { PdfPageSize(200, 100) }))
+        val source = GatedCropSource()
+        val vm = ReaderViewModel(
+            initialBookId = "b1",
+            externalUri = null,
+            repository = repository(),
+            settings = settings(),
+            addBooks = null,
+            appScope = appScope,
+            rendererFactory = { s, sizes -> PageRenderer(s, sizes, FakeBitmapCache(), FakeBitmapCache()) },
+            cropCache = null,
+            cropSourceFactory = { _ -> source },
+        ).also { created -> store.put(created, created) }
+        vm.awaitPhase(ReaderPhase.READY)
+
+        vm.setCropMargins(true)
+        awaitTrue { source.started.size >= 1 }
+        vm.setCropMargins(true)
+        awaitTrue { source.started.size >= 2 }
+        source.gate.complete(Unit)
+        awaitTrue { source.finished.size >= 6 }
+        advanceTimeBy(300)
+        runCurrent()
+
+        assertEquals(
+            "one analyzer is left: each page is analysed once",
+            source.finished.toSet().size,
+            source.finished.size,
+        )
+        vm.setCropMargins(false)
+        advanceTimeBy(100)
+        runCurrent()
+    }
+
+    @Test
     fun `crop off emits a reanchor jump at the current position`() = runTest(dispatcher) {
         book("b1")
         engine.outcomes += OpenOutcome.Opened(FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }))
@@ -1258,6 +1295,22 @@ private class SyntheticCropSource : com.qomarhsn.pdfshelf.core.pdf.crop.CropSour
 
     override suspend fun gray(index: Int, longEdge: Int): com.qomarhsn.pdfshelf.core.pdf.crop.GrayPage? {
         renders += index
+        val img = com.qomarhsn.pdfshelf.core.pdf.crop.GrayImage(200, 300).also { it.fill(1f) }
+        SyntheticPages.textBlock(img, left = 40, top = 60, right = 120, bottom = 210)
+        return com.qomarhsn.pdfshelf.core.pdf.crop.GrayPage(img.data, img.width, img.height)
+    }
+}
+
+/** Holds every analysis render on [gate] so a test decides when the analyzers may proceed. */
+private class GatedCropSource : com.qomarhsn.pdfshelf.core.pdf.crop.CropSource {
+    val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val started = java.util.Collections.synchronizedList(mutableListOf<Int>())
+    val finished = java.util.Collections.synchronizedList(mutableListOf<Int>())
+
+    override suspend fun gray(index: Int, longEdge: Int): com.qomarhsn.pdfshelf.core.pdf.crop.GrayPage? {
+        started += index
+        gate.await()
+        finished += index
         val img = com.qomarhsn.pdfshelf.core.pdf.crop.GrayImage(200, 300).also { it.fill(1f) }
         SyntheticPages.textBlock(img, left = 40, top = 60, right = 120, bottom = 210)
         return com.qomarhsn.pdfshelf.core.pdf.crop.GrayPage(img.data, img.width, img.height)

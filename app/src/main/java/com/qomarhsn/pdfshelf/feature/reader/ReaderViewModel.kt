@@ -459,6 +459,11 @@ class ReaderViewModel(
         val sizes = _state.value.pageSizes
         if (sizes.isEmpty()) return
         cropJob?.cancel()
+        // The worker lives in viewModelScope, not in the job: a previous analyzer must be
+        // stopped explicitly or it keeps rendering (possibly a closed session) beside this one.
+        cropAnalyzer?.stop()
+        cropAnalyzer = null
+        cropResults.value = emptyMap()
         cropJob = viewModelScope.launch {
             val analyzer = com.qomarhsn.pdfshelf.core.pdf.crop.CropAnalyzer(
                 source = cropSourceFactory(open),

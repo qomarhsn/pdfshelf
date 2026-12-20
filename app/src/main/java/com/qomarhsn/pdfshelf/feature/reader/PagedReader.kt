@@ -253,8 +253,10 @@ private fun PagedPage(
         PageCanvas(
             renderer = renderer,
             page = page,
-            layoutWidth = layoutSize.width,
-            layoutHeight = layoutSize.height,
+            // The item is laid out at its zoom-1 size; the graphics layer below applies the
+            // zoom ([layoutSize] is the zoomed size, for pan limits and tile maths only).
+            layoutWidth = baseWidth,
+            layoutHeight = baseHeight,
             baseWidth = placement?.pageWidth ?: baseWidth,
             baseHeight = placement?.pageHeight ?: baseHeight,
             viewportZoomed = viewportZoomed,

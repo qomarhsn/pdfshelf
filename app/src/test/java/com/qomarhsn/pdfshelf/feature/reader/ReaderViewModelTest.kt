@@ -1095,6 +1095,42 @@ class ReaderViewModelTest {
 
         assertEquals(ReaderJump(7, 0.3f), vm.jumps.value)
     }
+
+    @Test
+    fun `jumps stay full page fractions while crop is on`() = runTest(dispatcher) {
+        book("b1")
+        engine.outcomes += OpenOutcome.Opened(FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }))
+        val vm = ReaderViewModel(
+            initialBookId = "b1",
+            externalUri = null,
+            repository = repository(),
+            settings = settings(),
+            addBooks = null,
+            appScope = appScope,
+            rendererFactory = { session, sizes -> PageRenderer(session, sizes, FakeBitmapCache(), FakeBitmapCache()) },
+            cropCache = com.qomarhsn.pdfshelf.core.pdf.crop.CropCache(tmp.newFolder()),
+            cropSourceFactory = { _ -> SyntheticCropSource() },
+        ).also { created -> store.put(created, created) }
+        vm.awaitPhase(ReaderPhase.READY)
+        vm.setCropMargins(true)
+        awaitTrue { vm.state.value.cropWindows.isNotEmpty() }
+        advanceTimeBy(300)
+        runCurrent()
+        vm.jumpConsumed()
+
+        // The reader converts to item pixels at the list boundary (ContinuousLayout); the
+        // ViewModel must hand out the stored fraction untouched, whatever the windows are.
+        vm.jumpTo(9, 0.62f)
+        assertEquals(ReaderJump(9, 0.62f), vm.jumps.value)
+
+        vm.updatePosition(ReaderPosition(4, 0.8f))
+        assertEquals(ReaderPosition(4, 0.8f), vm.state.value.position)
+
+        // Leave the analyzer stopped (see the deferral test above).
+        vm.setCropMargins(false)
+        advanceTimeBy(100)
+        runCurrent()
+    }
 }
 
 /** SAF gateway fake for the reader relink test: always readable, grants are recorded. */

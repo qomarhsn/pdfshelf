@@ -200,4 +200,37 @@ class CropPlannerTest {
         // Centered: top = 0.3x1400 - (840-28)/2 = 420 - 406 = 14 -> fraction 0.01
         assertEquals(14f / 1400f, windows[3].region.top, 1e-3f)
     }
+
+    // ---- Review: results arrive in analysis order and partially ---------------------------
+
+    @Test
+    fun resultsInAnalysisOrderGiveTheSameBookWidthAsPageOrder() {
+        // The analyzer starts at the reader's page: 40..99 first, then 0..39. Content width
+        // grows with the page number, so looking samples up by list position instead of page
+        // number gives a different W.
+        val ordered = (0 until 100).map { page -> result(page, width = 0.2f + 0.004f * page) }
+        val analysisOrder = ordered.drop(40) + ordered.take(40)
+        assertEquals(
+            CropPlanner.bookWidth(ordered, sizes)!!,
+            CropPlanner.bookWidth(analysisOrder, sizes)!!,
+            0.01f,
+        )
+    }
+
+    @Test
+    fun partialResultsCropTheAnalysedPagesAndKeepTheRestWhole() {
+        // Pages 5..9 analysed of 10, nothing before them: they must get real windows, and the
+        // pages with no result yet keep the whole page, with one window per page.
+        val results = (5..9).map { result(it, width = 0.3f) }
+        val windows = CropPlanner.windows(results, small)
+        assertEquals(10, windows.size)
+        assertEquals(PageRect(0f, 0f, 1f, 1f), windows[2].region)
+        assertEquals(300, windows[7].widthPt)
+        assertEquals(840, windows[7].heightPt)
+    }
+
+    @Test
+    fun noResultsYetMeansNoWindows() {
+        assertEquals(emptyList<CropWindow>(), CropPlanner.windows(emptyList(), small))
+    }
 }

@@ -52,15 +52,17 @@ object CropPlanner {
      * [MIN_SAMPLES_FOR_WIDTH] pages qualify — the caller then falls back to per-page widths.
      */
     fun bookWidth(results: List<CropResult>, pageSizes: List<PdfPageSize>): Float? {
-        val count = minOf(results.size, pageSizes.size)
+        val count = pageSizes.size
         if (count <= COVER_PAGES) return null
+        // Results arrive in analysis order (current page first), never in page order, and
+        // only part of the book has one while it is being analysed: look pages up by number.
+        val byPage = results.associateBy { it.page }
         val span = count - COVER_PAGES
         val widths = ArrayList<Float>()
         val sampledPages = HashSet<Int>()
         for (i in 0 until SAMPLE_COUNT) {
             val index = COVER_PAGES + i * span / SAMPLE_COUNT
-            if (index >= count) continue
-            val result = results[index]
+            val result = byPage[index] ?: continue
             if (!isText(result)) continue
             widths += result.box.width * pageSizes[index].widthPt
             sampledPages += index
@@ -77,8 +79,11 @@ object CropPlanner {
      * again the moment analysis lands.
      */
     fun windows(results: List<CropResult>, pageSizes: List<PdfPageSize>): List<CropWindow> {
-        val count = minOf(results.size, pageSizes.size)
-        if (count == 0) return emptyList()
+        // Every page gets a window even while only part of the book is analysed (the rest
+        // keep the whole page until their result lands); no results at all means crop has
+        // nothing to show yet.
+        val count = pageSizes.size
+        if (results.isEmpty() || count == 0) return emptyList()
         val w = bookWidth(results, pageSizes)
         val byPage = results.associateBy { it.page }
         return (0 until count).map { page ->

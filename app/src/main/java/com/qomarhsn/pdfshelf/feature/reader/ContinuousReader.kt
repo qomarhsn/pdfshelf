@@ -19,8 +19,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,9 +30,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.qomarhsn.pdfshelf.core.pdf.PixelRegion
 import com.qomarhsn.pdfshelf.core.pdf.TileMath
+import com.qomarhsn.pdfshelf.core.pdf.crop.CropWindow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
@@ -55,6 +59,14 @@ private const val ZOOM_SETTLE_MS = 150L
  * [initialPosition] is where the list starts: the restored position on open and the current
  * position when the reading mode switches, so the first report is that page and the saved
  * resume is never replaced by page 1.
+ *
+ * Crop margins (M5): with [cropWindows] each item is the page's WINDOW (its crop box on a
+ * book-wide width) instead of the whole page. Positions stay full-page fractions everywhere
+ * outside this file; they convert through [ReaderGeometry.croppedOffset]/[ReaderGeometry.pageOffset]
+ * at the list boundary only. Pages on screen keep their window while visible (the ViewModel
+ * defers them), so late analysis results change items off screen and the list's own
+ * first-visible-item anchoring keeps the reader still; when the anchor item's own window
+ * changes (crop switched off) the reader re-anchors at the same full-page position.
  */
 @Composable
 fun ContinuousReader(
@@ -75,6 +87,8 @@ fun ContinuousReader(
     onZoomChanged: (Float) -> Unit,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
+    cropWindows: List<CropWindow> = emptyList(),
+    onCropVisiblePages: (Set<Int>) -> Unit = {},
 ) {
     var zoom by rememberSaveable { mutableFloatStateOf(initialZoom) }
     LaunchedEffect(zoom) { onZoomChanged(zoom) }
@@ -87,9 +101,19 @@ fun ContinuousReader(
         val gapPx = with(density) { PAGE_GAP.roundToPx() }
         val pageSizes = renderer.pageSizes
 
-        val baseSizes = remember(pageSizes, viewportW, viewportH, fit) {
-            pageSizes.map { ReaderGeometry.displaySize(it, viewportW, viewportH, fit, 1f) }
+        // Crop on: the window replaces the page in layout; a page without a window (and the
+        // whole list with crop off) keeps today's page-fit size.
+        val baseSizes = remember(pageSizes, viewportW, viewportH, fit, cropWindows) {
+            pageSizes.mapIndexed { index, size ->
+                val window = cropWindows.getOrNull(index)
+                ReaderGeometry.displaySize(window?.pageSize ?: size, viewportW, viewportH, fit, 1f)
+            }
         }
+        // Windows and item heights always travel together: a jump or re-anchor converts with
+        // exactly the pair the list was laid out from. A new object only when either changes.
+        val layout = remember(cropWindows, baseSizes, gapPx) { ContinuousLayout(cropWindows, baseSizes, gapPx) }
+        val latest = rememberUpdatedState(layout)
+        val anchoring = remember { ReAnchor(layout) }
         val contentWidth = baseSizes.maxOfOrNull { it.width } ?: viewportW
         var panX by rememberSaveable { mutableIntStateOf(0) }
 
@@ -103,11 +127,36 @@ fun ContinuousReader(
         val startPage = initialPosition.page.coerceIn(0, (pageSizes.size - 1).coerceAtLeast(0))
         val listState = rememberLazyListState(
             initialFirstVisibleItemIndex = startPage,
-            initialFirstVisibleItemScrollOffset = ReaderGeometry.scrollOffsetPx(
-                initialPosition,
-                (baseSizes.getOrNull(startPage)?.height ?: 0) + gapPx,
+            initialFirstVisibleItemScrollOffset = layout.scrollOffsetPx(
+                ReaderPosition(startPage, initialPosition.offset),
             ),
         )
+
+        // The anchor item's window changed under the list (crop switched off): the list keeps
+        // its pixel offset, which now means another spot of the page, so put the reader back
+        // at the full-page position it was at. [anchoring] captured it from the previous
+        // layout during THIS composition, before the new heights were measured.
+        anchoring.observe(layout) {
+            val info = listState.layoutInfo
+            ReaderGeometry.currentItem(
+                info.visibleItemsInfo.map { VisibleItem(it.index, it.offset, it.size) },
+                listState.canScrollForward,
+                listState.canScrollBackward,
+            )
+        }
+        LaunchedEffect(cropWindows) {
+            anchoring.consume()?.let { position ->
+                listState.scrollToItem(position.page, layout.scrollOffsetPx(position))
+            }
+        }
+
+        // Pages on screen keep their crop window while they are shown.
+        LaunchedEffect(listState, cropWindows.isNotEmpty()) {
+            val crop = cropWindows.isNotEmpty()
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.index }.toSet() }.collect { shown ->
+                onCropVisiblePages(if (crop) shown else emptySet())
+            }
+        }
 
         // Report the exact restore recipe while scrolling (layout pixels, so zoom-independent).
         LaunchedEffect(listState) {
@@ -117,7 +166,8 @@ fun ContinuousReader(
                 ReaderGeometry.currentItem(info, listState.canScrollForward, listState.canScrollBackward)
             }.collect { anchor ->
                 if (anchor != null) {
-                    onPosition(ReaderGeometry.positionOf(anchor))
+                    // Stored positions are full-page fractions whatever the item shows.
+                    onPosition(latest.value.fullPagePosition(ReaderGeometry.positionOf(anchor)))
                 }
             }
         }
@@ -127,8 +177,8 @@ fun ContinuousReader(
         // replace it instead of queueing, and the newest one always lands exactly.
         LaunchedEffect(jumps) {
             jumps.filterNotNull().collectLatest { jump ->
-                val itemHeight = (baseSizes.getOrNull(jump.page)?.height ?: 0) + gapPx
-                listState.scrollToItem(jump.page, ReaderGeometry.scrollOffsetPx(ReaderPosition(jump.page, jump.offset), itemHeight))
+                // A jump is a full-page position; the list scrolls in item pixels.
+                listState.scrollToItem(jump.page, latest.value.scrollOffsetPx(ReaderPosition(jump.page, jump.offset)))
                 onJumpConsumed()
             }
         }
@@ -193,6 +243,10 @@ fun ContinuousReader(
             ) {
                 itemsIndexed(pageSizes, key = { index, _ -> index }) { index, _ ->
                     val base = baseSizes[index]
+                    val window = cropWindows.getOrNull(index)
+                    val placement = remember(window, pageSizes[index], base.width) {
+                        ReaderGeometry.cropPlacement(window, pageSizes[index], itemWidth = base.width)
+                    }
                     val pageLeft = (contentWidth - base.width) / 2
                     val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
                     val viewport = if (info == null) {
@@ -208,6 +262,7 @@ fun ContinuousReader(
                             tileZoom = settledZoom,
                             viewportW = viewportW,
                             viewportH = viewportH,
+                            crop = placement,
                         )
                     }
                     Column(modifier = Modifier.width(with(density) { base.width.toDp() })) {
@@ -216,8 +271,9 @@ fun ContinuousReader(
                             page = index,
                             layoutWidth = base.width,
                             layoutHeight = base.height,
-                            baseWidth = base.width,
-                            baseHeight = base.height,
+                            baseWidth = placement?.pageWidth ?: base.width,
+                            baseHeight = placement?.pageHeight ?: base.height,
+                            crop = placement,
                             viewportZoomed = viewport,
                             tileZoom = settledZoom,
                             showTiles = TileMath.usesTiles(zoom),
@@ -242,6 +298,11 @@ fun ContinuousReader(
  * in), or null when the page is fully outside the viewport. Items are laid out at base size;
  * [itemTop] is the item's top in layout pixels relative to the list viewport; [panX] is the
  * horizontal pan in screen pixels; [zoom] maps layout to screen and [tileZoom] to tile pixels.
+ *
+ * Under [crop] the item shows only a window of the page: the visible item rectangle is moved
+ * into full-page pixels and cut to the content box, so tiles are never rendered for paper
+ * the base bitmap does not carry (SPEC: tile viewport = screen intersect content box). A
+ * blank window has no box and no tiles.
  */
 internal fun visibleRegion(
     itemTop: Int,
@@ -253,11 +314,19 @@ internal fun visibleRegion(
     tileZoom: Float,
     viewportW: Int,
     viewportH: Int,
+    crop: CropPlacement? = null,
 ): PixelRegion? {
-    val top = (-itemTop.toFloat()).coerceAtLeast(0f)
-    val bottom = (viewportH / zoom - itemTop).coerceIn(0f, pageHeight.toFloat())
-    val left = (panX / zoom - pageLeft).coerceAtLeast(0f)
-    val right = ((viewportW + panX) / zoom - pageLeft).coerceIn(0f, pageWidth.toFloat())
+    var top = (-itemTop.toFloat()).coerceAtLeast(0f)
+    var bottom = (viewportH / zoom - itemTop).coerceIn(0f, pageHeight.toFloat())
+    var left = (panX / zoom - pageLeft).coerceAtLeast(0f)
+    var right = ((viewportW + panX) / zoom - pageLeft).coerceIn(0f, pageWidth.toFloat())
+    if (crop != null) {
+        val box = crop.box ?: return null
+        left = (left - crop.offset.x).coerceAtLeast(box.left * crop.pageWidth)
+        right = (right - crop.offset.x).coerceAtMost(box.right * crop.pageWidth)
+        top = (top - crop.offset.y).coerceAtLeast(box.top * crop.pageHeight)
+        bottom = (bottom - crop.offset.y).coerceAtMost(box.bottom * crop.pageHeight)
+    }
     val region = PixelRegion(
         left = (left * tileZoom).roundToInt(),
         top = (top * tileZoom).roundToInt(),
@@ -265,4 +334,49 @@ internal fun visibleRegion(
         height = ((bottom - top) * tileZoom).roundToInt(),
     )
     return if (region.width <= 0 || region.height <= 0) null else region
+}
+
+/**
+ * The list's item sizes with the windows they came from, plus the per-item gap: the one place
+ * that converts between full-page positions (stored, jumped to) and item scroll pixels.
+ */
+internal class ContinuousLayout(
+    val windows: List<CropWindow>,
+    val sizes: List<IntSize>,
+    private val gapPx: Int,
+) {
+    private fun itemHeight(page: Int): Int = (sizes.getOrNull(page)?.height ?: 0) + gapPx
+
+    /** Scroll offset inside the position's item for a FULL-PAGE position. */
+    fun scrollOffsetPx(position: ReaderPosition): Int {
+        val inItem = ReaderGeometry.croppedOffset(position.offset, windows.getOrNull(position.page)?.region)
+        return ReaderGeometry.scrollOffsetPx(ReaderPosition(position.page, inItem), itemHeight(position.page))
+    }
+
+    /** A position expressed in item fractions (what the list reports) as a full-page position. */
+    fun fullPagePosition(inItem: ReaderPosition): ReaderPosition =
+        ReaderPosition(inItem.page, ReaderGeometry.pageOffset(inItem.offset, windows.getOrNull(inItem.page)?.region))
+}
+
+/**
+ * Remembers the full-page position of the anchor item across a window change. Compose
+ * composes before it measures, so during the composition that brings new windows the list
+ * state still describes the OLD layout: [observe] reads it there (without subscribing the
+ * composition to scrolling) and keeps the position only when the anchor's own window changed.
+ */
+internal class ReAnchor(private var layout: ContinuousLayout) {
+    private var pending: ReaderPosition? = null
+
+    fun observe(next: ContinuousLayout, anchorItem: () -> VisibleItem?) {
+        if (next === layout) return
+        val previous = layout
+        layout = next
+        val item = Snapshot.withoutReadObservation(anchorItem) ?: return
+        val before = previous.windows.getOrNull(item.index)?.region
+        val after = next.windows.getOrNull(item.index)?.region
+        if (before == after) return
+        pending = previous.fullPagePosition(ReaderGeometry.positionOf(item))
+    }
+
+    fun consume(): ReaderPosition? = pending.also { pending = null }
 }

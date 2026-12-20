@@ -448,6 +448,8 @@ internal fun ReaderPages(
             onZoomChanged = onZoomChanged,
             onTap = onTap,
             modifier = modifier,
+            cropWindows = state.cropWindows,
+            onCropVisiblePages = onCropVisiblePages,
         )
         ReadingMode.PAGED -> PagedReader(
             renderer = renderer,

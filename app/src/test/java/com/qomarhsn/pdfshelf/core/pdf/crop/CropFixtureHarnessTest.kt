@@ -6,7 +6,7 @@ import java.io.File
 
 /**
  * The fixture harness (plan M2): runs the detector over every PGM in `.plan/fixtures/crop`,
- * writes red-boxed PPM copies and per-book PNG contact sheets to `.plan/crop-debug`, and
+ * writes red-boxed PPM copies and per-book PNG contact sheets to `.plan/crop-debug/harness`, and
  * prints/writes a report. AMENDED at plan approval: a skipped run is not a pass — missing
  * fixtures FAIL this test; it never self-skips. The real gate is the human eye on the
  * contact sheets; the assertion at the end is the tuning target, not the product.
@@ -16,8 +16,12 @@ class CropFixtureHarnessTest {
     /** The repo's `.plan/fixtures/crop`, found from the module dir Gradle runs tests in. */
     private val fixtures = findDir(".plan/fixtures/crop")
 
-    /** `.plan/crop-debug` beside the fixtures' `.plan` folder. */
-    private val out = File(fixtures.parentFile.parentFile, "crop-debug")
+    /**
+     * `.plan/crop-debug/harness` beside the fixtures' `.plan` folder. The harness owns only
+     * this subfolder: it is wiped on every run, and the rest of `crop-debug` (device
+     * screenshots, notes) must survive a test run.
+     */
+    private val out = File(File(fixtures.parentFile.parentFile, "crop-debug"), "harness")
 
     private fun findDir(relative: String): File {
         var dir = File(System.getProperty("user.dir"))
@@ -143,7 +147,7 @@ class CropFixtureHarnessTest {
         File(out, "report.txt").writeText(lines.joinToString("\n") + "\n")
 
         // Tuning gate from the plan; the eye check is the real verdict.
-        assertEquals("LOW pages found — see .plan/crop-debug/report.txt", 0, low)
+        assertEquals("LOW pages found — see .plan/crop-debug/harness/report.txt", 0, low)
     }
 
     private fun fmt(box: com.qomarhsn.pdfshelf.core.pdf.PageRect): String =

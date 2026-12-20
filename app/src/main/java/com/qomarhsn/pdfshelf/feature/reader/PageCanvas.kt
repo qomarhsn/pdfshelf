@@ -6,7 +6,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -135,13 +134,6 @@ fun PageCanvas(
             .clipToBounds()
             .background(paper),
     ) {
-        // The full-page coordinate space, placed inside the window item under crop.
-        val pageBox = if (crop != null) {
-            Modifier.offset { crop.offset }.exactSize(crop.pageWidth, crop.pageHeight)
-        } else {
-            Modifier
-        }
-
         base?.let { bitmap ->
             val dst = crop?.let { placement ->
                 placement.box?.let { box ->
@@ -199,14 +191,24 @@ fun PageCanvas(
                 }
             }
         }
-        // Gestures and marks live in the full-page space under crop: their coordinates stay
-        // page fractions regardless of the window.
+        // Gestures and marks work on the item itself (it always has a real size, so a long
+        // press lands even on a page without marks) and map through the full-page frame under
+        // crop: their coordinates stay full-page fractions whatever the window shows.
+        val frame = crop?.let {
+            PageFrame(it.offset.x.toFloat(), it.offset.y.toFloat(), it.pageWidth.toFloat(), it.pageHeight.toFloat())
+        }
         Box(
-            modifier = pageBox
-                .pageTextGestures(selection = selection, onLongPress = onLongPress, onHandleDrag = onSelectionDrag),
+            modifier = Modifier
+                .fillMaxSize()
+                .pageTextGestures(
+                    selection = selection,
+                    onLongPress = onLongPress,
+                    onHandleDrag = onSelectionDrag,
+                    frame = frame,
+                ),
         ) {
             if (highlights.isNotEmpty() || hits.isNotEmpty() || selection != null) {
-                PageMarkLayer(highlights = highlights, hits = hits, selection = selection)
+                PageMarkLayer(highlights = highlights, hits = hits, selection = selection, frame = frame)
             }
         }
     }

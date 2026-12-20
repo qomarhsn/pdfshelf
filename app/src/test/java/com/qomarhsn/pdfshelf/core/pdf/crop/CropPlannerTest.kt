@@ -271,4 +271,32 @@ class CropPlannerTest {
             windows.forEachIndexed { page, window -> assertContains(window, results[page].box) }
         }
     }
+
+    @Test
+    fun marginsFarAwayInTheBookDoNotJudgeThisPage() {
+        // A book whose margin changes half way (a new chapter, a different scan batch):
+        // page 50's neighbours are the pages around it, not pages 300 leaves later.
+        val big = List(400) { PdfPageSize(1000, 1400) }
+        val results = (0 until 400).map { page ->
+            result(page, left = if (page < 100) 0.1f else 0.3f)
+        }
+
+        val window = CropPlanner.windows(results, big)[50]
+
+        assertEquals("not LOW: the box is left as detected", results[50].box, window.content)
+    }
+
+    @Test
+    fun aBigBookPlansQuicklyWhileAnalysisStreamsIn() {
+        // The view model re-plans on every analysed page, on the main thread; a whole-book
+        // median per page made that seconds long at a few thousand pages (found on device).
+        val big = List(5_000) { PdfPageSize(1000, 1400) }
+        val results = (0 until 5_000).map { result(it) }
+
+        val start = System.nanoTime()
+        repeat(3) { CropPlanner.windows(results, big) }
+        val millis = (System.nanoTime() - start) / 1_000_000 / 3
+
+        assertEquals("one planning pass took ${millis}ms", true, millis < 150)
+    }
 }

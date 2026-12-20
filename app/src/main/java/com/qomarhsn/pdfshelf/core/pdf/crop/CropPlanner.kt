@@ -44,6 +44,14 @@ object CropPlanner {
      */
     const val SPECK_HEIGHT_RATIO = 0.25f
 
+    /**
+     * How many same-parity leaves each side of a page count as its neighbours. A book's
+     * margins drift (chapters, scan batches), so the neighbours are the pages around it, not
+     * the whole book — which would also make planning quadratic: the view model re-plans on
+     * every analysed page, on the main thread.
+     */
+    const val NEIGHBOUR_REACH = 8
+
     private val wholePage = PageRect(0f, 0f, 1f, 1f)
 
     /**
@@ -89,14 +97,16 @@ object CropPlanner {
         return (0 until count).map { page ->
             val size = pageSizes[page]
             val result = byPage[page]
+            if (result == null || result.confidence == CropConfidence.PICTURE) {
+                // The whole page needs no neighbours (and most pages have no result yet).
+                return@map wholePageWindow(page, size)
+            }
             val neighbours = sameParity(byPage, count, page)
                 .map { (other, neighbour) -> Neighbour(other, neighbour, pageSizes[other]) }
-            when {
-                result == null || result.confidence == CropConfidence.PICTURE ->
-                    wholePageWindow(page, size)
-                result.confidence == CropConfidence.BLANK ->
-                    blankWindow(page, size, neighbours, w)
-                else -> textWindow(page, result, size, neighbours, w)
+            if (result.confidence == CropConfidence.BLANK) {
+                blankWindow(page, size, neighbours, w)
+            } else {
+                textWindow(page, result, size, neighbours, w)
             }
         }
     }
@@ -211,13 +221,16 @@ object CropPlanner {
     private fun isText(result: CropResult): Boolean =
         result.confidence == CropConfidence.OK || result.confidence == CropConfidence.LOW
 
-    /** Other pages of the same parity with OK/LOW results (SPEC: same-parity neighbours). */
+    /** Nearby pages of the same parity with OK/LOW results (SPEC: same-parity neighbours). */
     private fun sameParity(
         byPage: Map<Int, CropResult>,
         count: Int,
         page: Int,
     ): List<Pair<Int, CropResult>> = buildList {
-        for (other in page % 2 until count step 2) {
+        val from = maxOf(page % 2, page - 2 * NEIGHBOUR_REACH)
+        val to = minOf(count - 1, page + 2 * NEIGHBOUR_REACH)
+        // `from` keeps the page's parity: page - 2k and page % 2 both do.
+        for (other in from..to step 2) {
             if (other == page) continue
             byPage[other]?.takeIf { isText(it) }?.let { this += other to it }
         }

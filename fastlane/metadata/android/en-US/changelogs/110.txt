@@ -1,0 +1,6 @@
+Crop margins for scanned books
+• Automatic margins crop page by page, so scanned text looks bigger
+• A helpful hint offers cropping when a scanned book is opened
+• New setting to crop margins by default
+• Turning crop on or off updates the page you are reading right away
+• A little safe space at the screen edges keeps letters comfortable to read

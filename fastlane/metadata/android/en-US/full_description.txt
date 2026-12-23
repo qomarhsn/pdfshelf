@@ -14,6 +14,8 @@ LIBRARY
 READER
 • Continuous or page-by-page reading, pinch and double-tap zoom with sharp
   tile rendering, fit-width and fit-page
+• Automatic crop margins for scanned books, with bigger page-by-page text, a
+  first-open hint, safe edge padding, and a crop-by-default setting
 • In-document search with highlighted matches and a match counter
 • Text selection with highlight colours and notes, per-book highlight list,
   bookmarks, table of contents, and a saved reading position that survives

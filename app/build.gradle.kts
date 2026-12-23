@@ -15,7 +15,7 @@ plugins {
  * 1.1.0 -> 110, 2.0.0 -> 200) requires single-digit minor and patch components — documented in
  * README.md and AGENTS.md.
  */
-val pdfshelfVersionName = "1.0.0"
+val pdfshelfVersionName = "1.1.0"
 
 fun versionCodeFrom(versionName: String): Int {
     val message =

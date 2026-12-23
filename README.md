@@ -23,6 +23,8 @@ files are linked, never copied or uploaded — and wraps them in a calm, bookish
 
 **Reader**
 - Continuous or page-by-page reading; pinch and double-tap zoom with sharp tile rendering
+- Automatic crop margins for scanned books: bigger text page by page, with a helpful first-open
+  hint, a “Crop margins by default” setting, and safe edge padding
 - Two-row toolbar: page scrubber plus bookmarks, and previous/next book in the shelf
 - In-document search with highlighted matches and a match counter
 - Text selection with highlight colours and notes, bookmarks, table of contents

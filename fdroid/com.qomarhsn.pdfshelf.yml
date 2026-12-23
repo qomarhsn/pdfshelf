@@ -25,6 +25,15 @@ Builds:
     gradle:
       - yes
     output: app/build/outputs/apk/release/app-universal-release.apk
+  - versionName: 1.1.0
+    versionCode: 110
+    commit: v1.1.0
+    gradle:
+      - yes
+    output: app/build/outputs/apk/release/app-universal-release.apk
+
+CurrentVersion: 1.1.0
+CurrentVersionCode: 110
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags v[0-9]*

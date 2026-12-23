@@ -287,6 +287,18 @@ fun ReaderScreen(
             )
         }
 
+        if (ready && state.cropSuggestionVisible) {
+            CropSuggestionBanner(
+                onTurnOn = { viewModel.answerCropSuggestion(true) },
+                onDismiss = { viewModel.answerCropSuggestion(false) },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = with(density) { viewport.top.toDp() } + 8.dp)
+                    .padding(horizontal = 12.dp)
+                    .widthIn(max = 480.dp),
+            )
+        }
+
         val selection = state.selection
         if (ready && selection != null) {
             ReaderSelectionBar(

@@ -97,4 +97,21 @@ class CropGeometryTest {
         val placement = ReaderGeometry.cropPlacement(window.copy(content = null), page, itemWidth = 1000)!!
         assertNull(placement.box)
     }
+
+    @Test
+    fun safePaddingShrinksTheDisplayedPageOnBothSides() {
+        val unpadded = ReaderGeometry.displaySize(page, 1000, 1400, PageFit.WIDTH, 1f)
+        val padded = ReaderGeometry.displaySize(page, 1000, 1400, PageFit.WIDTH, 1f, safePaddingPx = 10)
+
+        assertEquals(1000, unpadded.width)
+        assertEquals(980, padded.width)
+        assertEquals(1372, padded.height)
+    }
+
+    @Test
+    fun safePaddingNeverCollapsesATinyViewport() {
+        val padded = ReaderGeometry.displaySize(page, 10, 10, PageFit.PAGE, 1f, safePaddingPx = 20)
+        assertEquals(true, padded.width >= 1)
+        assertEquals(true, padded.height >= 1)
+    }
 }

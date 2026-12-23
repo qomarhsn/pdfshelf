@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.qomarhsn.pdfshelf.core.pdf.PixelRegion
@@ -100,13 +101,23 @@ fun ContinuousReader(
         val viewportH = constraints.maxHeight
         val gapPx = with(density) { PAGE_GAP.roundToPx() }
         val pageSizes = renderer.pageSizes
+        val cropActive = cropWindows.isNotEmpty()
+        val safePadPx = with(density) { ReaderGeometry.CROP_SAFE_PADDING_DP.dp.roundToPx() }
 
-        // Crop on: the window replaces the page in layout; a page without a window (and the
-        // whole list with crop off) keeps today's page-fit size.
-        val baseSizes = remember(pageSizes, viewportW, viewportH, fit, cropWindows) {
+        // Crop on: the window replaces the page in layout, with a display-only safe pad on
+        // each side; a page without a window (and the whole list with crop off) keeps today's
+        // page-fit size.
+        val baseSizes = remember(pageSizes, viewportW, viewportH, fit, cropWindows, safePadPx) {
             pageSizes.mapIndexed { index, size ->
                 val window = cropWindows.getOrNull(index)
-                ReaderGeometry.displaySize(window?.pageSize ?: size, viewportW, viewportH, fit, 1f)
+                ReaderGeometry.displaySize(
+                    page = window?.pageSize ?: size,
+                    viewportWidth = viewportW,
+                    viewportHeight = viewportH,
+                    fit = fit,
+                    zoom = 1f,
+                    safePaddingPx = if (window != null) safePadPx else 0,
+                )
             }
         }
         // Windows and item heights always travel together: a jump or re-anchor converts with
@@ -114,7 +125,11 @@ fun ContinuousReader(
         val layout = remember(cropWindows, baseSizes, gapPx) { ContinuousLayout(cropWindows, baseSizes, gapPx) }
         val latest = rememberUpdatedState(layout)
         val anchoring = remember { ReAnchor(layout) }
-        val contentWidth = baseSizes.maxOfOrNull { it.width } ?: viewportW
+        val contentWidth = if (cropActive) {
+            (viewportW - 2 * safePadPx).coerceAtLeast(1)
+        } else {
+            baseSizes.maxOfOrNull { it.width } ?: viewportW
+        }
         var panX by rememberSaveable { mutableIntStateOf(0) }
 
         // Tiles render at the zoom level the gesture settled on, not at every intermediate tick.
@@ -189,7 +204,11 @@ fun ContinuousReader(
             }
         }
 
-        fun maxPan(z: Float): Int = (contentWidth * z - viewportW).roundToInt().coerceAtLeast(0)
+        fun maxPan(z: Float): Int = if (cropActive) {
+            (contentWidth * z - contentWidth).roundToInt().coerceAtLeast(0)
+        } else {
+            (contentWidth * z - viewportW).roundToInt().coerceAtLeast(0)
+        }
 
         fun zoomAround(centroid: Offset, newZoom: Float) {
             val oldZoom = zoom
@@ -198,10 +217,11 @@ fun ContinuousReader(
             val within = anchor?.let { (centroid.y / oldZoom - it.offset).roundToInt() } ?: 0
             val anchorIndex = anchor?.index ?: listState.firstVisibleItemIndex
             zoom = newZoom
+            val listLeft = if (cropActive) (viewportW - contentWidth) / 2f else 0f
             panX = ZoomMath.anchoredScroll(
                 scroll = panX,
-                viewport = viewportW,
-                anchorViewport = centroid.x.roundToInt(),
+                viewport = if (cropActive) contentWidth else viewportW,
+                anchorViewport = if (cropActive) (centroid.x - listLeft).roundToInt() else centroid.x.roundToInt(),
                 from = oldZoom,
                 to = newZoom,
                 contentWidth = { z -> (contentWidth * z).roundToInt() },
@@ -233,6 +253,7 @@ fun ContinuousReader(
                         null
                     },
                 ),
+            contentAlignment = if (cropActive) Alignment.TopCenter else Alignment.TopStart,
         ) {
             LazyColumn(
                 state = listState,
@@ -266,7 +287,7 @@ fun ContinuousReader(
                             panX = panX,
                             zoom = zoom,
                             tileZoom = settledZoom,
-                            viewportW = viewportW,
+                            viewportW = if (cropActive) contentWidth else viewportW,
                             viewportH = viewportH,
                             crop = placement,
                         )
@@ -290,6 +311,7 @@ fun ContinuousReader(
                             selection = selection?.takeIf { it.page == index },
                             onLongPress = { x, y -> onLongPress(index, x, y) },
                             onSelectionDrag = { start, x, y -> onSelectionDrag(start, index, x, y) },
+                            modifier = Modifier.testTag("reader-page-$index"),
                         )
                         Spacer(modifier = Modifier.height(PAGE_GAP))
                     }

@@ -113,18 +113,31 @@ object ReaderGeometry {
      */
     const val MAX_TALL_ASPECT = 32f
 
+    /** Safe pad around a cropped page on screen (display only; crop boxes never change). */
+    const val CROP_SAFE_PADDING_DP = 10
+
     /**
      * On-screen size of [page]: fit width fills the viewport width; fit page scales until the
-     * whole page is inside the viewport. Zoom multiplies either. Items in the continuous list
-     * are exactly this tall, so saved offsets are fractions of it.
+     * whole page is inside the viewport. Zoom multiplies either. [safePaddingPx] is display-only
+     * breathing room around a cropped page, subtracted from both sides before fitting.
+     * Items in the continuous list are exactly this tall, so saved offsets are fractions of it.
      */
-    fun displaySize(page: PdfPageSize, viewportWidth: Int, viewportHeight: Int, fit: PageFit, zoom: Float): IntSize {
+    fun displaySize(
+        page: PdfPageSize,
+        viewportWidth: Int,
+        viewportHeight: Int,
+        fit: PageFit,
+        zoom: Float,
+        safePaddingPx: Int = 0,
+    ): IntSize {
         val aspect = page.aspectRatio.coerceAtLeast(1f / MAX_TALL_ASPECT)
+        val usableWidth = (viewportWidth - 2 * safePaddingPx).coerceAtLeast(1)
+        val usableHeight = (viewportHeight - 2 * safePaddingPx).coerceAtLeast(1)
         val width = when (fit) {
-            PageFit.WIDTH -> viewportWidth * zoom
-            PageFit.PAGE -> minOf(viewportWidth.toFloat(), viewportHeight * aspect) * zoom
+            PageFit.WIDTH -> usableWidth * zoom
+            PageFit.PAGE -> minOf(usableWidth.toFloat(), usableHeight * aspect) * zoom
         }
-        return IntSize(width.roundToInt(), (width / aspect).roundToInt())
+        return IntSize(width.roundToInt().coerceAtLeast(1), (width / aspect).roundToInt().coerceAtLeast(1))
     }
 
     // ---- Crop margins (M4) ------------------------------------------------------------

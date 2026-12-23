@@ -103,4 +103,14 @@ class SettingsViewModelTest {
         assertEquals(ReadingMode.PAGED, settings.defaultReadingMode)
         assertEquals(LibraryViewMode.LIST, settings.libraryViewMode)
     }
+
+    @Test
+    fun `crop margins by default persists`() = runTest(dispatcher) {
+        val viewModel = SettingsViewModel(repository)
+        store.put(viewModel, viewModel)
+
+        viewModel.setCropMarginsByDefault(true)
+
+        assertEquals(true, awaitState { it.cropMarginsByDefault }.cropMarginsByDefault)
+    }
 }

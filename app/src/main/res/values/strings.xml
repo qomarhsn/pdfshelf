@@ -192,6 +192,9 @@
     <string name="reader_display_true_black">True black</string>
     <string name="reader_display_keep_screen_on">Keep screen on</string>
     <string name="reader_display_crop_margins">Crop margins</string>
+    <string name="reader_crop_suggestion">Scanned book — turn on Crop margins for bigger text?</string>
+    <string name="reader_crop_suggestion_turn_on">Turn on</string>
+    <string name="reader_crop_suggestion_no_thanks">No thanks</string>
     <string name="reader_jump_title">Go to page</string>
     <string name="reader_jump_field">Page</string>
     <string name="reader_jump_range">Between 1 and %1$d</string>
@@ -240,6 +243,8 @@
     <string name="settings_reading_mode_label">When opening a book</string>
     <string name="settings_keep_screen_on">Keep the screen on while reading</string>
     <string name="settings_keep_screen_on_support">Stops the screen from sleeping while a book is open.</string>
+    <string name="settings_crop_margins_default">Crop margins by default</string>
+    <string name="settings_crop_margins_default_support">Use for new books unless you choose differently for a book.</string>
     <string name="settings_language">Language</string>
     <string name="settings_language_support">Choose PDFshelf’s language in system settings.</string>
     <string name="settings_section_about">About</string>

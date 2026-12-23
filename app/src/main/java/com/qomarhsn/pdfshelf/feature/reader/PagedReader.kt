@@ -20,6 +20,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.qomarhsn.pdfshelf.core.pdf.PixelRegion
 import com.qomarhsn.pdfshelf.core.pdf.PdfPageSize
 import com.qomarhsn.pdfshelf.core.pdf.TileMath
@@ -59,17 +62,19 @@ fun PagedReader(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier) {
+        val density = LocalDensity.current
         val viewportW = constraints.maxWidth
         val viewportH = constraints.maxHeight
         val pageSizes = renderer.pageSizes
         val hasCrop = cropWindows.isNotEmpty()
+        val safePadPx = with(density) { ReaderGeometry.CROP_SAFE_PADDING_DP.dp.roundToPx() }
         // Crop on: the window replaces the page in layout (SPEC "item and fit sizes come
-        // from the window"); crop off: today's page-fit sizes.
-        val baseSizes = remember(pageSizes, viewportW, viewportH, fit, cropWindows) {
+        // from the window"), with a display-only safe pad; crop off: today's page-fit sizes.
+        val baseSizes = remember(pageSizes, viewportW, viewportH, fit, cropWindows, safePadPx) {
             pageSizes.mapIndexed { index, size ->
                 val window = cropWindows.getOrNull(index)
                 if (window != null) {
-                    ReaderGeometry.displaySize(window.pageSize, viewportW, viewportH, fit, 1f)
+                    ReaderGeometry.displaySize(window.pageSize, viewportW, viewportH, fit, 1f, safePadPx)
                 } else {
                     ReaderGeometry.displaySize(size, viewportW, viewportH, fit, 1f)
                 }
@@ -113,6 +118,7 @@ fun PagedReader(
                 window = cropWindows.getOrNull(page),
                 baseWidth = baseSizes[page].width,
                 baseHeight = baseSizes[page].height,
+                safePaddingPx = if (cropWindows.getOrNull(page) != null) safePadPx else 0,
                 initialZoom = pageZoom[page] ?: 1f,
                 fit = fit,
                 viewportW = viewportW,
@@ -139,6 +145,7 @@ private fun PagedPage(
     window: CropWindow?,
     baseWidth: Int,
     baseHeight: Int,
+    safePaddingPx: Int,
     initialZoom: Float,
     fit: PageFit,
     viewportW: Int,
@@ -158,8 +165,11 @@ private fun PagedPage(
     var pan by remember(page) { mutableStateOf(Offset.Zero) }
     LaunchedEffect(zoom) { onZoomChanged(zoom) }
     // Crop on: the item shows the window; crop off: the page itself (identical shapes then).
+    val pad = if (window != null) safePaddingPx else 0
+    val usableW = (viewportW - 2 * pad).coerceAtLeast(1)
+    val usableH = (viewportH - 2 * pad).coerceAtLeast(1)
     val layoutSize = window?.let { windowSize ->
-        ReaderGeometry.displaySize(windowSize.pageSize, viewportW, viewportH, fit, zoom)
+        ReaderGeometry.displaySize(windowSize.pageSize, viewportW, viewportH, fit, zoom, pad)
     } ?: ReaderGeometry.displaySize(pageSize, viewportW, viewportH, fit, zoom)
     val placement = remember(window, pageSize, baseWidth, fit, viewportW, viewportH) {
         ReaderGeometry.cropPlacement(window, pageSize, itemWidth = baseWidth)
@@ -167,13 +177,13 @@ private fun PagedPage(
     val settledZoom by produceState(initialValue = zoom, zoom) {
         snapshotFlow { zoom }.debounce(ZOOM_SETTLE_MS_PAGED).collect { value = it }
     }
-    val centerX = (viewportW - layoutSize.width) / 2
-    val centerY = (viewportH - layoutSize.height) / 2
-    val maxX = ((layoutSize.width - viewportW) / 2).coerceAtLeast(0)
-    val maxY = ((layoutSize.height - viewportH) / 2).coerceAtLeast(0)
+    val centerX = pad + (usableW - layoutSize.width) / 2
+    val centerY = pad + (usableH - layoutSize.height) / 2
+    val maxX = ((layoutSize.width - usableW) / 2f).coerceAtLeast(0f)
+    val maxY = ((layoutSize.height - usableH) / 2f).coerceAtLeast(0f)
 
     fun clampPan(value: Offset): Offset =
-        Offset(value.x.coerceIn(-maxX.toFloat(), maxX.toFloat()), value.y.coerceIn(-maxY.toFloat(), maxY.toFloat()))
+        Offset(value.x.coerceIn(-maxX, maxX), value.y.coerceIn(-maxY, maxY))
 
     fun zoomAround(centroid: Offset, newZoom: Float) {
         if (newZoom == zoom) return
@@ -184,9 +194,12 @@ private fun PagedPage(
         )
         zoom = newZoom
         val shownSize = window?.let { windowSize ->
-            ReaderGeometry.displaySize(windowSize.pageSize, viewportW, viewportH, fit, newZoom)
+            ReaderGeometry.displaySize(windowSize.pageSize, viewportW, viewportH, fit, newZoom, pad)
         } ?: ReaderGeometry.displaySize(pageSize, viewportW, viewportH, fit, newZoom)
-        val newCenter = Offset((viewportW - shownSize.width) / 2f, (viewportH - shownSize.height) / 2f)
+        val newCenter = Offset(
+            pad + (usableW - shownSize.width) / 2f,
+            pad + (usableH - shownSize.height) / 2f,
+        )
         pan = clampPan(scaled - newCenter)
     }
 
@@ -272,6 +285,7 @@ private fun PagedPage(
             onSelectionDrag = onSelectionDrag,
             modifier = Modifier
                 .align(Alignment.Center)
+                .testTag("reader-page-$page")
                 .graphicsLayer {
                     scaleX = zoom
                     scaleY = zoom

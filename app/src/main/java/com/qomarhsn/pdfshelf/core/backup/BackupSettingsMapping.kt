@@ -18,6 +18,7 @@ fun BackupSettings.toUserSettings() = UserSettings(
     defaultReadingMode = defaultReadingMode.toEnumOrDefault(ReadingMode.CONTINUOUS),
     librarySort = librarySort.toEnumOrDefault(LibrarySort.ADDED_DESC),
     keepScreenOn = keepScreenOn,
+    cropMarginsByDefault = cropMarginsByDefault,
 )
 
 fun UserSettings.toBackup() = BackupSettings(
@@ -28,4 +29,5 @@ fun UserSettings.toBackup() = BackupSettings(
     defaultReadingMode = defaultReadingMode.name,
     librarySort = librarySort.name,
     keepScreenOn = keepScreenOn,
+    cropMarginsByDefault = cropMarginsByDefault,
 )

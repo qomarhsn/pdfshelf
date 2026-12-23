@@ -73,7 +73,7 @@ class LibraryRepository(
         covers.delete(bookId)
         pageThumbs?.delete(bookId)
         crops?.delete(bookId)
-        settings?.setCropEnabled(bookId, false)
+        settings?.clearCropBook(bookId)
         books.delete(bookId)
     }
 

@@ -111,6 +111,8 @@ data class ReaderUiState(
     val cropEnabled: Boolean = false,
     /** One window per page (planner output); empty = crop off. */
     val cropWindows: List<CropWindow> = emptyList(),
+    /** First-open hint on a scanned book; answered or dismissed once per book. */
+    val cropSuggestionVisible: Boolean = false,
 ) {
     val currentPage: Int get() = position.page
 

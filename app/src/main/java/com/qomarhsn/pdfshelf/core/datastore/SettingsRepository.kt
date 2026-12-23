@@ -38,6 +38,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
                 categoryId = prefs[Keys.booksFilterCategory],
             ),
             keepScreenOn = prefs[Keys.keepScreenOn] ?: false,
+            cropMarginsByDefault = prefs[Keys.cropMarginsByDefault] ?: false,
         )
     }
 
@@ -63,19 +64,52 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         }
     }
     suspend fun setKeepScreenOn(value: Boolean) = set(Keys.keepScreenOn, value)
+    suspend fun setCropMarginsByDefault(value: Boolean) = set(Keys.cropMarginsByDefault, value)
 
     /**
-     * Books with "Crop margins" switched on (per book, M3). A separate Flow, not part of
-     * [UserSettings]: it is per-device reading state like the books filters, never part of a
-     * backup, and reads rarely (once per reader open).
+     * Per-book crop choices and whether the scanner hint was already shown. Separate from
+     * [UserSettings]: device-local reading state like the books filters, never part of backup.
      */
+    val cropPreferences: Flow<CropBookPreferences> = dataStore.data.map { prefs ->
+        CropBookPreferences(
+            enabled = prefs[Keys.cropBooks] ?: emptySet(),
+            disabled = prefs[Keys.cropBooksDisabled] ?: emptySet(),
+            prompted = prefs[Keys.cropBooksPrompted] ?: emptySet(),
+        )
+    }
+
+    /** Books with "Crop margins" explicitly switched on. */
     val cropBooks: Flow<Set<String>> = dataStore.data.map { prefs -> prefs[Keys.cropBooks] ?: emptySet() }
 
-    /** Adds [bookId] to, or removes it from, the crop-enabled set. */
+    /** Records an explicit per-book choice; enabling and disabling stay mutually exclusive. */
     suspend fun setCropEnabled(bookId: String, enabled: Boolean) {
         dataStore.edit { prefs ->
-            val current = prefs[Keys.cropBooks] ?: emptySet()
-            prefs[Keys.cropBooks] = if (enabled) current + bookId else current - bookId
+            val enabledNow = prefs[Keys.cropBooks] ?: emptySet()
+            val disabledNow = prefs[Keys.cropBooksDisabled] ?: emptySet()
+            if (enabled) {
+                prefs[Keys.cropBooks] = enabledNow + bookId
+                prefs[Keys.cropBooksDisabled] = disabledNow - bookId
+            } else {
+                prefs[Keys.cropBooks] = enabledNow - bookId
+                prefs[Keys.cropBooksDisabled] = disabledNow + bookId
+            }
+        }
+    }
+
+    /** Remembers that the first-open crop hint was shown for [bookId]. */
+    suspend fun setCropPrompted(bookId: String) {
+        dataStore.edit { prefs ->
+            val prompted = prefs[Keys.cropBooksPrompted] ?: emptySet()
+            prefs[Keys.cropBooksPrompted] = prompted + bookId
+        }
+    }
+
+    /** Drops every crop preference of a removed book. */
+    suspend fun clearCropBook(bookId: String) {
+        dataStore.edit { prefs ->
+            prefs[Keys.cropBooks] = (prefs[Keys.cropBooks] ?: emptySet()) - bookId
+            prefs[Keys.cropBooksDisabled] = (prefs[Keys.cropBooksDisabled] ?: emptySet()) - bookId
+            prefs[Keys.cropBooksPrompted] = (prefs[Keys.cropBooksPrompted] ?: emptySet()) - bookId
         }
     }
 
@@ -92,6 +126,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             prefs[Keys.amoled] = value.amoled
             prefs[Keys.dynamicColor] = value.dynamicColor
             prefs[Keys.keepScreenOn] = value.keepScreenOn
+            prefs[Keys.cropMarginsByDefault] = value.cropMarginsByDefault
         }
     }
 
@@ -115,10 +150,13 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val amoled = booleanPreferencesKey("amoled")
         val dynamicColor = booleanPreferencesKey("dynamic_color")
         val keepScreenOn = booleanPreferencesKey("keep_screen_on")
+        val cropMarginsByDefault = booleanPreferencesKey("crop_margins_by_default")
         val booksFilterChips = stringPreferencesKey("books_filter_chips")
         val booksFilterTag = stringPreferencesKey("books_filter_tag")
         val booksFilterCategory = stringPreferencesKey("books_filter_category")
         val cropBooks = stringSetPreferencesKey("crop_books")
+        val cropBooksDisabled = stringSetPreferencesKey("crop_books_disabled")
+        val cropBooksPrompted = stringSetPreferencesKey("crop_books_prompted")
     }
 
     private object EnumKey {
@@ -146,6 +184,20 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             tagId = tagId,
             categoryId = categoryId,
         )
+    }
+}
+
+/** Explicit per-book crop choices plus the books whose first-open hint was shown. */
+data class CropBookPreferences(
+    val enabled: Set<String> = emptySet(),
+    val disabled: Set<String> = emptySet(),
+    val prompted: Set<String> = emptySet(),
+) {
+    /** The user's explicit choice for [bookId], or null when the global default applies. */
+    fun choice(bookId: String): Boolean? = when (bookId) {
+        in enabled -> true
+        in disabled -> false
+        else -> null
     }
 }
 

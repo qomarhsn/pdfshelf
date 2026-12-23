@@ -206,6 +206,14 @@ fun SettingsScreen(modifier: Modifier = Modifier, onOpenLicenses: () -> Unit = {
                     onChecked = viewModel::setKeepScreenOn,
                 )
             }
+            item {
+                SwitchRow(
+                    label = stringResource(R.string.settings_crop_margins_default),
+                    supporting = stringResource(R.string.settings_crop_margins_default_support),
+                    checked = settings.cropMarginsByDefault,
+                    onChecked = viewModel::setCropMarginsByDefault,
+                )
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && localeSettingsResolvable) {
                 item {
                     ListItem(

@@ -149,6 +149,7 @@ data class BackupSettings(
     val defaultReadingMode: String = "CONTINUOUS",
     val librarySort: String = "ADDED_DESC",
     val keepScreenOn: Boolean = false,
+    val cropMarginsByDefault: Boolean = false,
 )
 
 /** Entity to backup row: shared by export and the round-trip tests. */

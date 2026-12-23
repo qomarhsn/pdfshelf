@@ -45,6 +45,10 @@ class SettingsViewModel(private val settingsRepository: SettingsRepository) : Vi
 
     fun setKeepScreenOn(value: Boolean) = launch { settingsRepository.setKeepScreenOn(value) }
 
+    fun setCropMarginsByDefault(value: Boolean) = launch {
+        settingsRepository.setCropMarginsByDefault(value)
+    }
+
     private inline fun launch(crossinline block: suspend () -> Unit) = viewModelScope.launch {
         block()
     }

@@ -148,7 +148,7 @@ class ReaderViewModelTest {
             cropCache = cropCache,
             cropSourceFactory = cropSource?.let { source ->
                 { _ -> source }
-            } ?: { session -> com.qomarhsn.pdfshelf.core.pdf.crop.PdfiumCropSource(session) },
+            } ?: { _ -> NullCropSource },
         ).also { vm -> store.put(vm, vm) }
 
     /** A relink use case over the fakes, keyed by uri: the fingerprint a pick resolves to. */
@@ -1067,42 +1067,278 @@ class ReaderViewModelTest {
         runCurrent()
     }
 
+    private fun cropViewModel(
+        bookId: String,
+        settingsRepo: SettingsRepository,
+        session: FakePdfSession,
+        source: com.qomarhsn.pdfshelf.core.pdf.crop.CropSource,
+    ): ReaderViewModel {
+        engine.outcomes += OpenOutcome.Opened(session)
+        return ReaderViewModel(
+            initialBookId = bookId,
+            externalUri = null,
+            repository = repository(),
+            settings = settingsRepo,
+            addBooks = null,
+            appScope = appScope,
+            rendererFactory = { s, sizes -> PageRenderer(s, sizes, FakeBitmapCache(), FakeBitmapCache()) },
+            cropSourceFactory = { _ -> source },
+        ).also { created -> store.put(created, created) }
+    }
+
     @Test
     fun `results for visible pages are deferred until they are hidden`() = runTest(dispatcher) {
         book("b1")
-        engine.outcomes += OpenOutcome.Opened(FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }))
-        val source = SyntheticCropSource()
-        val vm = ReaderViewModel(
-            initialBookId = "b1",
-            externalUri = null,
-            repository = repository(),
-            settings = settings(),
-            addBooks = null,
-            appScope = appScope,
-            rendererFactory = { session, sizes -> PageRenderer(session, sizes, FakeBitmapCache(), FakeBitmapCache()) },
-            cropCache = com.qomarhsn.pdfshelf.core.pdf.crop.CropCache(tmp.newFolder()),
-            cropSourceFactory = { _ -> source },
-        ).also { created -> store.put(created, created) }
+        val source = GatedPagesCropSource(blocked = setOf(6))
+        val settingsRepo = settings()
+        val vm = cropViewModel(
+            "b1",
+            settingsRepo,
+            FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }),
+            source,
+        )
         vm.awaitPhase(ReaderPhase.READY)
         vm.setCropMargins(true)
-        vm.setCropVisiblePages(setOf(5))
-        awaitTrue { source.renders.contains(5) }
-        awaitTrue { vm.state.value.cropWindows.isNotEmpty() }
-        // A bounded advance: the analyzer's idle worker polls delay(25) forever, so
-        // advanceUntilIdle would spin the virtual clock endlessly (Review Focus: no hangs).
+        vm.setCropVisiblePages(setOf(0))
+        awaitTrue { (vm.state.value.cropWindows.getOrNull(0)?.widthPt ?: 200) < 200 }
+        awaitTrue { source.started.contains(6) }
+        vm.setCropVisiblePages(setOf(6))
+        source.release.complete(Unit)
+        awaitTrue { source.finished.contains(6) }
         advanceTimeBy(300)
         runCurrent()
 
         assertEquals(
-            "a visible page keeps the whole-page fallback while analysis lands",
+            "a page already visible keeps its prior window while a late result lands",
             200,
-            vm.state.value.cropWindows[5].widthPt,
+            vm.state.value.cropWindows[6].widthPt,
         )
         // Off screen: the real window applies (content 0.2..0.6 of 200pt < the whole page).
         vm.setCropVisiblePages(emptySet())
-        awaitTrue { vm.state.value.cropWindows[5].widthPt != 200 }
+        awaitTrue { vm.state.value.cropWindows[6].widthPt != 200 }
         // Leave the analyzer stopped: its idle worker polls delay(25) forever, which would
         // wedge runTest's scheduler drain (seen as a 101%-CPU hang in the full suite).
+        vm.setCropMargins(false)
+        advanceTimeBy(100)
+        runCurrent()
+    }
+
+    @Test
+    fun `turning crop on applies immediately to the current visible page`() = runTest(dispatcher) {
+        book("b1")
+        val settingsRepo = settings()
+        val source = SyntheticCropSource()
+        val vm = cropViewModel(
+            "b1",
+            settingsRepo,
+            FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }),
+            source,
+        )
+        vm.awaitPhase(ReaderPhase.READY)
+        vm.updatePosition(ReaderPosition(5, 0.4f))
+        vm.setCropVisiblePages(setOf(5))
+        runCurrent()
+
+        vm.setCropMargins(true)
+
+        awaitTrue { (vm.state.value.cropWindows.getOrNull(5)?.widthPt ?: 200) < 200 }
+        assertEquals("still reading the same full-page position", ReaderPosition(5, 0.4f), vm.state.value.position)
+        vm.setCropVisiblePages(emptySet())
+        advanceTimeBy(300)
+        runCurrent()
+        vm.setCropMargins(false)
+        advanceTimeBy(100)
+        runCurrent()
+    }
+
+    @Test
+    fun `turning crop off clears windows immediately and keeps zoom highlights and search`() = runTest(dispatcher) {
+        book("b1")
+        db.highlights.value += HighlightEntity(
+            id = "h1",
+            bookId = "b1",
+            page = 5,
+            colorIndex = 1,
+            rectsJson = HighlightRects.encode(listOf(PageRect(0.2f, 0.4f, 0.6f, 0.45f))),
+            textSnippet = "kept",
+            note = null,
+            createdAt = 5,
+        )
+        val session = FakePdfSession(
+            sizeList = List(20) { PdfPageSize(200, 100) },
+            searchHits = listOf(hit(5)),
+        )
+        val vm = cropViewModel("b1", settings(), session, SyntheticCropSource())
+        vm.awaitPhase(ReaderPhase.READY)
+        vm.awaitState { it.highlights.size == 1 }
+        vm.updatePosition(ReaderPosition(5, 0.3f))
+        vm.setZoom(2.4f)
+        vm.openSearch()
+        vm.setSearchQuery("pdf")
+        advanceTimeBy(ReaderViewModel.SEARCH_DEBOUNCE_MS + 1)
+        runCurrent()
+        vm.awaitState { !it.search.running && it.search.count == 1 }
+        vm.jumpConsumed()
+        vm.setCropMargins(true)
+        awaitTrue { (vm.state.value.cropWindows.getOrNull(5)?.widthPt ?: 200) < 200 }
+
+        vm.setCropMargins(false)
+
+        val state = vm.state.value
+        assertFalse(state.cropEnabled)
+        assertTrue("windows disappear at once", state.cropWindows.isEmpty())
+        assertEquals(ReaderPosition(5, 0.3f), state.position)
+        assertEquals(2.4f, state.zoom)
+        assertEquals(1, state.highlights.size)
+        assertEquals("kept", state.highlights.single().textSnippet)
+        assertEquals(1, state.search.count)
+        assertEquals(0, state.search.current)
+        assertEquals(ReaderJump(5, 0.3f), vm.jumps.value)
+        advanceTimeBy(100)
+        runCurrent()
+    }
+
+    @Test
+    fun `first open of a scanned book offers crop once and remembers no thanks`() = runTest(dispatcher) {
+        book("b1")
+        val settingsRepo = settings()
+        val source = SyntheticCropSource()
+        val vm = cropViewModel(
+            "b1",
+            settingsRepo,
+            FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }),
+            source,
+        )
+        vm.awaitPhase(ReaderPhase.READY)
+        awaitTrue { vm.state.value.cropSuggestionVisible }
+        awaitReal { while ("b1" !in settingsRepo.cropPreferences.first().prompted) delay(10) }
+
+        vm.answerCropSuggestion(false)
+
+        assertFalse(vm.state.value.cropSuggestionVisible)
+        assertFalse(vm.state.value.cropEnabled)
+        awaitReal { while ("b1" !in settingsRepo.cropPreferences.first().disabled) delay(10) }
+
+        val reopenedSource = SyntheticCropSource()
+        val reopened = cropViewModel(
+            "b1",
+            settingsRepo,
+            FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }),
+            reopenedSource,
+        )
+        reopened.awaitPhase(ReaderPhase.READY)
+        advanceTimeBy(300)
+        runCurrent()
+        assertFalse("the hint is shown only once per book", reopened.state.value.cropSuggestionVisible)
+        assertTrue("no probe runs for an already answered book", reopenedSource.renders.isEmpty())
+        assertFalse(reopened.state.value.cropEnabled)
+    }
+
+    @Test
+    fun `turning on from the banner starts crop and remembers the choice`() = runTest(dispatcher) {
+        book("b1")
+        val settingsRepo = settings()
+        val vm = cropViewModel(
+            "b1",
+            settingsRepo,
+            FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }),
+            SyntheticCropSource(),
+        )
+        vm.awaitPhase(ReaderPhase.READY)
+        awaitTrue { vm.state.value.cropSuggestionVisible }
+
+        vm.answerCropSuggestion(true)
+
+        assertFalse(vm.state.value.cropSuggestionVisible)
+        awaitTrue { vm.state.value.cropEnabled && vm.state.value.cropWindows.isNotEmpty() }
+        awaitReal { while ("b1" !in settingsRepo.cropPreferences.first().enabled) delay(10) }
+        assertTrue("Turn on is an explicit per-book choice", settingsRepo.cropPreferences.first().choice("b1") == true)
+        vm.setCropMargins(false)
+        advanceTimeBy(100)
+        runCurrent()
+    }
+
+    @Test
+    fun `text based books never show the crop banner`() = runTest(dispatcher) {
+        book("b1")
+        val source = SyntheticCropSource()
+        val session = FakePdfSession(
+            sizeList = List(20) { PdfPageSize(200, 100) },
+            pageTexts = List(20) { if (it == 0) "The quick brown fox" else "" },
+        )
+        val vm = cropViewModel("b1", settings(), session, source)
+        vm.awaitPhase(ReaderPhase.READY)
+        advanceTimeBy(500)
+        runCurrent()
+
+        assertFalse(vm.state.value.cropSuggestionVisible)
+        assertTrue("a text PDF is never probed for scanned margins", source.renders.isEmpty())
+    }
+
+    @Test
+    fun `global crop default opens new books cropped and per book choice wins`() = runTest(dispatcher) {
+        val settingsRepo = settings()
+        settingsRepo.setCropMarginsByDefault(true)
+        book("b1")
+        val source = SyntheticCropSource()
+        val vm = cropViewModel(
+            "b1",
+            settingsRepo,
+            FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }),
+            source,
+        )
+        vm.awaitPhase(ReaderPhase.READY)
+        awaitTrue { vm.state.value.cropEnabled && vm.state.value.cropWindows.isNotEmpty() }
+        assertFalse("crop is already on, so no hint", vm.state.value.cropSuggestionVisible)
+
+        vm.setCropMargins(false)
+        awaitTrue { !vm.state.value.cropEnabled && vm.state.value.cropWindows.isEmpty() }
+        awaitReal { while ("b1" !in settingsRepo.cropPreferences.first().disabled) delay(10) }
+        advanceTimeBy(100)
+        runCurrent()
+
+        val reopenedSource = SyntheticCropSource()
+        val reopened = cropViewModel(
+            "b1",
+            settingsRepo,
+            FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }),
+            reopenedSource,
+        )
+        reopened.awaitPhase(ReaderPhase.READY)
+        advanceTimeBy(300)
+        runCurrent()
+        assertFalse("the book's own choice beats the global default", reopened.state.value.cropEnabled)
+        assertTrue(reopened.state.value.cropWindows.isEmpty())
+        assertFalse(reopened.state.value.cropSuggestionVisible)
+        assertTrue("no probe for a book the user already turned off", reopenedSource.renders.isEmpty())
+
+        book("b2")
+        val vm2 = cropViewModel(
+            "b2",
+            settingsRepo,
+            FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }),
+            SyntheticCropSource(),
+        )
+        vm2.awaitPhase(ReaderPhase.READY)
+        awaitTrue { vm2.state.value.cropEnabled && vm2.state.value.cropWindows.isNotEmpty() }
+        assertFalse(vm2.state.value.cropSuggestionVisible)
+    }
+
+    @Test
+    fun `a per book crop choice on wins over the global default off`() = runTest(dispatcher) {
+        val settingsRepo = settings()
+        settingsRepo.setCropEnabled("b1", true)
+        book("b1")
+        val source = SyntheticCropSource()
+        val vm = cropViewModel(
+            "b1",
+            settingsRepo,
+            FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }),
+            source,
+        )
+        vm.awaitPhase(ReaderPhase.READY)
+        awaitTrue { vm.state.value.cropEnabled && vm.state.value.cropWindows.isNotEmpty() }
+        assertFalse(vm.state.value.cropSuggestionVisible)
         vm.setCropMargins(false)
         advanceTimeBy(100)
         runCurrent()
@@ -1295,6 +1531,27 @@ private class SyntheticCropSource : com.qomarhsn.pdfshelf.core.pdf.crop.CropSour
 
     override suspend fun gray(index: Int, longEdge: Int): com.qomarhsn.pdfshelf.core.pdf.crop.GrayPage? {
         renders += index
+        val img = com.qomarhsn.pdfshelf.core.pdf.crop.GrayImage(200, 300).also { it.fill(1f) }
+        SyntheticPages.textBlock(img, left = 40, top = 60, right = 120, bottom = 210)
+        return com.qomarhsn.pdfshelf.core.pdf.crop.GrayPage(img.data, img.width, img.height)
+    }
+}
+
+/** Crop source that never yields a page: keeps non-crop tests free of probe renders. */
+private object NullCropSource : com.qomarhsn.pdfshelf.core.pdf.crop.CropSource {
+    override suspend fun gray(index: Int, longEdge: Int): com.qomarhsn.pdfshelf.core.pdf.crop.GrayPage? = null
+}
+
+/** Lets selected pages past immediately and holds the rest until [release] completes. */
+private class GatedPagesCropSource(private val blocked: Set<Int>) : com.qomarhsn.pdfshelf.core.pdf.crop.CropSource {
+    val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val started = java.util.Collections.synchronizedList(mutableListOf<Int>())
+    val finished = java.util.Collections.synchronizedList(mutableListOf<Int>())
+
+    override suspend fun gray(index: Int, longEdge: Int): com.qomarhsn.pdfshelf.core.pdf.crop.GrayPage? {
+        started += index
+        if (index in blocked) release.await()
+        finished += index
         val img = com.qomarhsn.pdfshelf.core.pdf.crop.GrayImage(200, 300).also { it.fill(1f) }
         SyntheticPages.textBlock(img, left = 40, top = 60, right = 120, bottom = 210)
         return com.qomarhsn.pdfshelf.core.pdf.crop.GrayPage(img.data, img.width, img.height)

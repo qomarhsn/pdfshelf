@@ -45,4 +45,6 @@ data class UserSettings(
     val librarySort: LibrarySort = LibrarySort.ADDED_DESC,
     val booksFilters: BooksFilters = BooksFilters(),
     val keepScreenOn: Boolean = false,
+    /** New books start with "Crop margins" on unless the user chose otherwise for that book. */
+    val cropMarginsByDefault: Boolean = false,
 )

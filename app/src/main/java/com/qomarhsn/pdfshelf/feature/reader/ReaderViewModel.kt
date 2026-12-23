@@ -104,6 +104,9 @@ class ReaderViewModel(
     private var cropJob: Job? = null
     private val cropResults = MutableStateFlow<Map<Int, com.qomarhsn.pdfshelf.core.pdf.crop.CropResult>>(emptyMap())
     private var cropVisiblePages: Set<Int> = emptySet()
+    private var cropProbeJob: Job? = null
+    /** An explicit toggle ON lets the next planned windows apply to pages already on screen. */
+    private var applyCropToVisible = false
 
     /** Reattach a missing book to a picked file and open it again (PRD F3). */
     fun relink(uri: String) {
@@ -249,6 +252,8 @@ class ReaderViewModel(
     private suspend fun adoptSession(opened: PdfSession, book: BookEntity?, uri: String) {
         val previous = session
         session = opened
+        cropProbeJob?.cancel()
+        cropProbeJob = null
         val sizes = opened.pageSizes()
         val outline = opened.outline()
         val user = settings.settings.first()
@@ -275,6 +280,8 @@ class ReaderViewModel(
                 selection = null,
                 search = SearchState(),
                 editingHighlightId = null,
+                cropWindows = emptyList(),
+                cropSuggestionVisible = false,
             )
         }
         searchJob?.cancel()
@@ -283,12 +290,22 @@ class ReaderViewModel(
             repository.touchOpened(book.id)
             lastSaved = restored
         }
-        // Crop margins (M4): the switch follows the persisted per-book set; a hit seeds the
-        // analyzer from the cache so pages skip straight to their windows.
-        val cropWanted = book != null && settings.cropBooks.first().contains(book.id)
+        // Crop margins (M4): a per-book choice wins, otherwise the global default applies.
+        // A hit seeds the analyzer from the cache so pages skip straight to their windows.
+        val cropPrefs = settings.cropPreferences.first()
+        val cropChoice = book?.let { cropPrefs.choice(it.id) }
+        val cropWanted = book != null && (cropChoice ?: user.cropMarginsByDefault)
         _state.update { it.copy(cropEnabled = cropWanted) }
         if (cropWanted && book != null) {
+            applyCropToVisible = true
             startCrop(book.id)
+        } else if (
+            book != null &&
+            cropChoice == null &&
+            !user.cropMarginsByDefault &&
+            book.id !in cropPrefs.prompted
+        ) {
+            cropProbeJob = viewModelScope.launch { probeCropSuggestion(book.id, opened, restored.page) }
         }
         previous?.let { old -> appScope.launch { old.close() } }
     }
@@ -431,17 +448,96 @@ class ReaderViewModel(
     /**
      * The Display-sheet switch (SPEC Reader integration): persists per book, starts or stops
      * the analysis, and on off re-anchors the reader at the current full-page position so
-     * toggling keeps the same place in the book. Library books only — a URI document has no
-     * book row to persist the choice.
+     * toggling keeps the same place in the book. Turning crop on applies to the current page
+     * as soon as its window is planned instead of waiting for it to scroll off screen.
+     * Library books only — a URI document has no book row to persist the choice.
      */
     fun setCropMargins(enabled: Boolean) {
         val bookId = currentBookId.value ?: return
-        _state.update { it.copy(cropEnabled = enabled) }
+        cropProbeJob?.cancel()
+        cropProbeJob = null
+        _state.update { it.copy(cropEnabled = enabled, cropSuggestionVisible = false) }
         viewModelScope.launch { settings.setCropEnabled(bookId, enabled) }
         if (enabled) {
+            applyCropToVisible = true
             startCrop(bookId)
         } else {
+            applyCropToVisible = false
             stopCrop(reanchor = true)
+        }
+    }
+
+    /** Answer the first-open scanned-book hint; both answers become the book's own choice. */
+    fun answerCropSuggestion(enable: Boolean) {
+        cropProbeJob?.cancel()
+        cropProbeJob = null
+        _state.update { it.copy(cropSuggestionVisible = false) }
+        setCropMargins(enable)
+    }
+
+    /** Shows the hint once for a scanned image-only library book with big margins. */
+    private suspend fun probeCropSuggestion(bookId: String, open: PdfSession, currentPage: Int) {
+        val hasText = try {
+            hasTextLayer(open, currentPage)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return
+        }
+        if (hasText) return
+        val source = cropSourceFactory(open)
+        val gate = _renderer.value?.renderGate
+        val gray = try {
+            val render: suspend () -> com.qomarhsn.pdfshelf.core.pdf.crop.GrayPage? = {
+                source.gray(currentPage, com.qomarhsn.pdfshelf.core.pdf.crop.ContentDetector.LONG_EDGE_TARGET)
+            }
+            if (gate != null) gate.visible { render() } else render()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return
+        } catch (_: OutOfMemoryError) {
+            return
+        } ?: return
+        val detection = try {
+            com.qomarhsn.pdfshelf.core.pdf.crop.ContentDetector.detect(gray.data, gray.width, gray.height)
+        } catch (_: OutOfMemoryError) {
+            return
+        } catch (_: Exception) {
+            return
+        }
+        if (currentBookId.value != bookId) return
+        val user = settings.settings.first()
+        val prefs = settings.cropPreferences.first()
+        val show = CropSuggestion.shouldShow(
+            hasText = false,
+            detection = detection,
+            inLibrary = true,
+            prompted = bookId in prefs.prompted,
+            choice = prefs.choice(bookId),
+            defaultEnabled = user.cropMarginsByDefault,
+        ) && !_state.value.cropEnabled
+        if (!show) return
+        settings.setCropPrompted(bookId)
+        if (currentBookId.value == bookId && !_state.value.cropEnabled) {
+            _state.update { it.copy(cropSuggestionVisible = true) }
+        }
+    }
+
+    private suspend fun hasTextLayer(open: PdfSession, currentPage: Int): Boolean {
+        val count = open.pageCount
+        if (count <= 0) return false
+        val samples = listOf(currentPage, 0, currentPage + 1, currentPage - 1)
+            .map { it.coerceIn(0, count - 1) }
+            .distinct()
+        return samples.any { page ->
+            try {
+                open.text(page).isNotBlank()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 
@@ -524,6 +620,7 @@ class ReaderViewModel(
     }
 
     private fun stopCrop(reanchor: Boolean) {
+        applyCropToVisible = false
         cropJob?.cancel()
         cropJob = null
         cropAnalyzer?.stop()
@@ -549,15 +646,19 @@ class ReaderViewModel(
         val windows = com.qomarhsn.pdfshelf.core.pdf.crop.CropPlanner
             .windows(cropResults.value.values.toList(), sizes)
             .toMutableList()
-        for (page in cropVisiblePages) {
-            if (page >= windows.size) continue
-            windows[page] = previous.getOrNull(page) ?: CropWindow(
-                page = page,
-                region = com.qomarhsn.pdfshelf.core.pdf.PageRect(0f, 0f, 1f, 1f),
-                widthPt = sizes[page].widthPt,
-                heightPt = sizes[page].heightPt,
-                content = com.qomarhsn.pdfshelf.core.pdf.PageRect(0f, 0f, 1f, 1f),
-            )
+        val applyToVisible = applyCropToVisible && windows.isNotEmpty()
+        if (applyToVisible) applyCropToVisible = false
+        if (!applyToVisible) {
+            for (page in cropVisiblePages) {
+                if (page >= windows.size) continue
+                windows[page] = previous.getOrNull(page) ?: CropWindow(
+                    page = page,
+                    region = com.qomarhsn.pdfshelf.core.pdf.PageRect(0f, 0f, 1f, 1f),
+                    widthPt = sizes[page].widthPt,
+                    heightPt = sizes[page].heightPt,
+                    content = com.qomarhsn.pdfshelf.core.pdf.PageRect(0f, 0f, 1f, 1f),
+                )
+            }
         }
         _state.update { it.copy(cropWindows = windows) }
     }
@@ -808,6 +909,8 @@ class ReaderViewModel(
     override fun onCleared() {
         flush()
         searchJob?.cancel()
+        cropProbeJob?.cancel()
+        cropProbeJob = null
         cropJob?.cancel()
         cropAnalyzer?.stop()
         cropAnalyzer = null

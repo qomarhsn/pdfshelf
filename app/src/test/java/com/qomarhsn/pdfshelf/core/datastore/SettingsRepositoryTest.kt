@@ -53,6 +53,7 @@ class SettingsRepositoryTest {
         repository.setDefaultReadingMode(ReadingMode.PAGED)
         repository.setLibrarySort(LibrarySort.TITLE_ASC)
         repository.setKeepScreenOn(true)
+        repository.setCropMarginsByDefault(true)
 
         val settings = repository.settings.first()
         assertEquals(
@@ -64,6 +65,7 @@ class SettingsRepositoryTest {
                 defaultReadingMode = ReadingMode.PAGED,
                 librarySort = LibrarySort.TITLE_ASC,
                 keepScreenOn = true,
+                cropMarginsByDefault = true,
             ),
             settings,
         )
@@ -134,6 +136,7 @@ class SettingsRepositoryTest {
             defaultReadingMode = ReadingMode.PAGED,
             librarySort = LibrarySort.TITLE_DESC,
             keepScreenOn = true,
+            cropMarginsByDefault = true,
         )
 
         repository.save(value)
@@ -162,5 +165,43 @@ class SettingsRepositoryTest {
         // Disabling an id that is not in the set stays quiet.
         repository.setCropEnabled("book-a", false)
         assertEquals(setOf("book-b"), repository.cropBooks.first())
+    }
+
+    @Test
+    fun `crop choice is explicit per book with prompted state`() = runTest {
+        val repository = newRepository()
+
+        repository.setCropEnabled("on-book", true)
+        repository.setCropEnabled("off-book", false)
+        repository.setCropPrompted("seen-book")
+
+        val prefs = repository.cropPreferences.first()
+        assertEquals(setOf("on-book"), prefs.enabled)
+        assertEquals(setOf("off-book"), prefs.disabled)
+        assertEquals(setOf("seen-book"), prefs.prompted)
+        assertEquals(true, prefs.choice("on-book"))
+        assertEquals(false, prefs.choice("off-book"))
+        assertEquals(null, prefs.choice("new-book"))
+
+        repository.setCropEnabled("off-book", true)
+        repository.setCropEnabled("on-book", false)
+        val flipped = repository.cropPreferences.first()
+        assertEquals(setOf("off-book"), flipped.enabled)
+        assertEquals(setOf("on-book"), flipped.disabled)
+        assertEquals(setOf("seen-book"), flipped.prompted)
+
+        repository.clearCropBook("off-book")
+        repository.clearCropBook("seen-book")
+        val cleared = repository.cropPreferences.first()
+        assertEquals(emptySet<String>(), cleared.enabled)
+        assertEquals(setOf("on-book"), cleared.disabled)
+        assertEquals(emptySet<String>(), cleared.prompted)
+    }
+
+    @Test
+    fun `crop margins are off by default`() = runTest {
+        val repository = newRepository()
+
+        assertEquals(false, repository.settings.first().cropMarginsByDefault)
     }
 }

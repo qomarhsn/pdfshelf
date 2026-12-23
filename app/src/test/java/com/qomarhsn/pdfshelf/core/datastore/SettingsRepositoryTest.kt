@@ -173,12 +173,13 @@ class SettingsRepositoryTest {
 
         repository.setCropEnabled("on-book", true)
         repository.setCropEnabled("off-book", false)
-        repository.setCropPrompted("seen-book")
+        repository.recordCropPrompt("seen-book")
 
         val prefs = repository.cropPreferences.first()
         assertEquals(setOf("on-book"), prefs.enabled)
         assertEquals(setOf("off-book"), prefs.disabled)
         assertEquals(setOf("seen-book"), prefs.prompted)
+        assertEquals(1, prefs.promptCount("seen-book"))
         assertEquals(true, prefs.choice("on-book"))
         assertEquals(false, prefs.choice("off-book"))
         assertEquals(null, prefs.choice("new-book"))
@@ -196,6 +197,25 @@ class SettingsRepositoryTest {
         assertEquals(emptySet<String>(), cleared.enabled)
         assertEquals(setOf("on-book"), cleared.disabled)
         assertEquals(emptySet<String>(), cleared.prompted)
+    }
+
+    @Test
+    fun `crop prompt count increments per open and stops at three`() = runTest {
+        val repository = newRepository()
+
+        repository.recordCropPrompt("b1")
+        repository.recordCropPrompt("b1")
+        assertEquals(2, repository.cropPreferences.first().promptCount("b1"))
+
+        repository.recordCropPrompt("b1")
+        repository.recordCropPrompt("b1")
+        repository.recordCropPrompt("b1")
+        val prefs = repository.cropPreferences.first()
+        assertEquals("never more than the 3-open limit", 3, prefs.promptCount("b1"))
+        assertEquals(0, prefs.promptCount("other"))
+
+        repository.clearCropBook("b1")
+        assertEquals(0, repository.cropPreferences.first().promptCount("b1"))
     }
 
     @Test

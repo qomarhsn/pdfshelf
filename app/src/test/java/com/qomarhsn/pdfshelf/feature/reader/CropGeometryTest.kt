@@ -114,4 +114,50 @@ class CropGeometryTest {
         assertEquals(true, padded.width >= 1)
         assertEquals(true, padded.height >= 1)
     }
+
+    @Test
+    fun cropBannerSitsAboveTheToolbarAndShiftsPageContentUp() {
+        val layout = ReaderGeometry.cropBannerLayout(
+            viewportBottomPx = 240,
+            bottomBarPx = 240,
+            bottomBandPx = 40,
+            toolbarVisible = true,
+            bannerHeightPx = 110,
+            bannerShown = true,
+            gapPx = 8,
+        )
+        assertEquals("banner clears the toolbar and its gap", 248, layout.bottomOffsetPx)
+        assertEquals("page inset clears the whole banner plus gap", 366, layout.pageBottomInsetPx)
+        assertEquals(true, layout.pageBottomInsetPx > layout.bottomOffsetPx + 110)
+    }
+
+    @Test
+    fun cropBannerWithoutToolbarClearsTheGestureBand() {
+        val layout = ReaderGeometry.cropBannerLayout(
+            viewportBottomPx = 40,
+            bottomBarPx = 240,
+            bottomBandPx = 40,
+            toolbarVisible = false,
+            bannerHeightPx = 110,
+            bannerShown = true,
+            gapPx = 8,
+        )
+        assertEquals(48, layout.bottomOffsetPx)
+        assertEquals(166, layout.pageBottomInsetPx)
+    }
+
+    @Test
+    fun hiddenCropBannerLeavesPageInsetUnchanged() {
+        val layout = ReaderGeometry.cropBannerLayout(
+            viewportBottomPx = 240,
+            bottomBarPx = 240,
+            bottomBandPx = 40,
+            toolbarVisible = true,
+            bannerHeightPx = 110,
+            bannerShown = false,
+            gapPx = 8,
+        )
+        assertEquals(0, layout.bottomOffsetPx)
+        assertEquals(240, layout.pageBottomInsetPx)
+    }
 }

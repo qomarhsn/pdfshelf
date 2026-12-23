@@ -66,6 +66,8 @@ class ReaderViewModel(
     private val relinkUseCase: RelinkUseCase? = null,
     private val rendererFactory: RendererFactory = RendererFactory.Default,
     private val saveDebounceMs: Long = SAVE_DEBOUNCE_MS,
+    /** How long the crop suggestion banner waits untouched before auto-hiding. */
+    private val cropBannerAutoHideMs: Long = CROP_BANNER_AUTO_HIDE_MS,
     /**
      * Shelf the reader was opened from (a Category screen passes its id), which pins the
      * prev/next book lookup; other origins fall back to the book's first membership.
@@ -105,6 +107,9 @@ class ReaderViewModel(
     private val cropResults = MutableStateFlow<Map<Int, com.qomarhsn.pdfshelf.core.pdf.crop.CropResult>>(emptyMap())
     private var cropVisiblePages: Set<Int> = emptySet()
     private var cropProbeJob: Job? = null
+    private var cropBannerJob: Job? = null
+    private var cropBannerRemainingMs = 0L
+    private var cropBannerTouching = false
     /** An explicit toggle ON lets the next planned windows apply to pages already on screen. */
     private var applyCropToVisible = false
 
@@ -254,6 +259,7 @@ class ReaderViewModel(
         session = opened
         cropProbeJob?.cancel()
         cropProbeJob = null
+        cancelCropBannerAutoHide()
         val sizes = opened.pageSizes()
         val outline = opened.outline()
         val user = settings.settings.first()
@@ -303,7 +309,7 @@ class ReaderViewModel(
             book != null &&
             cropChoice == null &&
             !user.cropMarginsByDefault &&
-            book.id !in cropPrefs.prompted
+            cropPrefs.promptCount(book.id) < com.qomarhsn.pdfshelf.core.datastore.CropBookPreferences.MAX_PROMPT_OPENS
         ) {
             cropProbeJob = viewModelScope.launch { probeCropSuggestion(book.id, opened, restored.page) }
         }
@@ -456,6 +462,7 @@ class ReaderViewModel(
         val bookId = currentBookId.value ?: return
         cropProbeJob?.cancel()
         cropProbeJob = null
+        cancelCropBannerAutoHide()
         _state.update { it.copy(cropEnabled = enabled, cropSuggestionVisible = false) }
         viewModelScope.launch { settings.setCropEnabled(bookId, enabled) }
         if (enabled) {
@@ -471,8 +478,61 @@ class ReaderViewModel(
     fun answerCropSuggestion(enable: Boolean) {
         cropProbeJob?.cancel()
         cropProbeJob = null
+        cancelCropBannerAutoHide()
         _state.update { it.copy(cropSuggestionVisible = false) }
         setCropMargins(enable)
+    }
+
+    /**
+     * Reports touches/scrolls on the reader: the banner's auto-hide timer pauses while the
+     * user is interacting and resumes with the remaining time afterwards.
+     */
+    fun setCropSuggestionInteracting(interacting: Boolean) {
+        if (!_state.value.cropSuggestionVisible || cropBannerTouching == interacting) return
+        cropBannerTouching = interacting
+        if (interacting) {
+            cropBannerJob?.cancel()
+            cropBannerJob = null
+        } else {
+            scheduleCropBannerAutoHide()
+        }
+    }
+
+    private fun startCropBannerAutoHide() {
+        cropBannerJob?.cancel()
+        cropBannerJob = null
+        cropBannerTouching = false
+        cropBannerRemainingMs = cropBannerAutoHideMs
+        scheduleCropBannerAutoHide()
+    }
+
+    private fun scheduleCropBannerAutoHide() {
+        cropBannerJob?.cancel()
+        if (
+            !_state.value.cropSuggestionVisible ||
+            cropBannerTouching ||
+            cropBannerRemainingMs <= 0L
+        ) {
+            return
+        }
+        cropBannerJob = viewModelScope.launch {
+            while (cropBannerRemainingMs > 0L && !cropBannerTouching) {
+                val step = minOf(cropBannerRemainingMs, CROP_BANNER_TICK_MS)
+                delay(step)
+                cropBannerRemainingMs -= step
+            }
+            if (!cropBannerTouching && cropBannerRemainingMs <= 0L) {
+                _state.update { it.copy(cropSuggestionVisible = false) }
+                cropBannerJob = null
+            }
+        }
+    }
+
+    private fun cancelCropBannerAutoHide() {
+        cropBannerJob?.cancel()
+        cropBannerJob = null
+        cropBannerTouching = false
+        cropBannerRemainingMs = 0L
     }
 
     /** Shows the hint once for a scanned image-only library book with big margins. */
@@ -513,14 +573,15 @@ class ReaderViewModel(
             hasText = false,
             detection = detection,
             inLibrary = true,
-            prompted = bookId in prefs.prompted,
+            promptCount = prefs.promptCount(bookId),
             choice = prefs.choice(bookId),
             defaultEnabled = user.cropMarginsByDefault,
         ) && !_state.value.cropEnabled
         if (!show) return
-        settings.setCropPrompted(bookId)
+        settings.recordCropPrompt(bookId)
         if (currentBookId.value == bookId && !_state.value.cropEnabled) {
             _state.update { it.copy(cropSuggestionVisible = true) }
+            startCropBannerAutoHide()
         }
     }
 
@@ -911,6 +972,7 @@ class ReaderViewModel(
         searchJob?.cancel()
         cropProbeJob?.cancel()
         cropProbeJob = null
+        cancelCropBannerAutoHide()
         cropJob?.cancel()
         cropAnalyzer?.stop()
         cropAnalyzer = null
@@ -945,6 +1007,12 @@ class ReaderViewModel(
 
         /** Minimum gap between two crop re-plans while analysis streams in. */
         const val CROP_REPLAN_INTERVAL_MS = 250L
+
+        /** The crop suggestion banner auto-hides after this much untouched time. */
+        const val CROP_BANNER_AUTO_HIDE_MS = 10_000L
+
+        /** Granularity of the pausable auto-hide countdown. */
+        const val CROP_BANNER_TICK_MS = 100L
 
         /** Matches kept per search; the search stops here and the bar reports the truncation. */
         const val MAX_SEARCH_HITS = 5_000

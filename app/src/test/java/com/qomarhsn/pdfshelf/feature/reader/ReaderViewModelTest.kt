@@ -42,6 +42,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -1072,6 +1073,7 @@ class ReaderViewModelTest {
         settingsRepo: SettingsRepository,
         session: FakePdfSession,
         source: com.qomarhsn.pdfshelf.core.pdf.crop.CropSource,
+        bannerAutoHideMs: Long = Long.MAX_VALUE,
     ): ReaderViewModel {
         engine.outcomes += OpenOutcome.Opened(session)
         return ReaderViewModel(
@@ -1082,8 +1084,19 @@ class ReaderViewModelTest {
             addBooks = null,
             appScope = appScope,
             rendererFactory = { s, sizes -> PageRenderer(s, sizes, FakeBitmapCache(), FakeBitmapCache()) },
+            cropBannerAutoHideMs = bannerAutoHideMs,
             cropSourceFactory = { _ -> source },
         ).also { created -> store.put(created, created) }
+    }
+
+    /** Waits for the banner without letting the virtual clock auto-advance its timer. */
+    private fun TestScope.awaitBannerVisible(vm: ReaderViewModel) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!vm.state.value.cropSuggestionVisible && System.currentTimeMillis() < deadline) {
+            runCurrent()
+            Thread.sleep(5)
+        }
+        assertTrue("banner did not appear", vm.state.value.cropSuggestionVisible)
     }
 
     @Test
@@ -1256,6 +1269,105 @@ class ReaderViewModelTest {
         vm.setCropMargins(false)
         advanceTimeBy(100)
         runCurrent()
+    }
+
+    @Test
+    fun `crop banner auto hides without becoming no thanks and stops after three opens`() = runTest(dispatcher) {
+        book("b1")
+        val settingsRepo = settings()
+        val vm = cropViewModel(
+            "b1",
+            settingsRepo,
+            FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }),
+            SyntheticCropSource(),
+            bannerAutoHideMs = ReaderViewModel.CROP_BANNER_AUTO_HIDE_MS,
+        )
+        vm.awaitPhase(ReaderPhase.READY)
+        awaitBannerVisible(vm)
+
+        advanceTimeBy(ReaderViewModel.CROP_BANNER_AUTO_HIDE_MS - 100)
+        runCurrent()
+        assertTrue("still visible just before the timeout", vm.state.value.cropSuggestionVisible)
+        advanceTimeBy(200)
+        runCurrent()
+        assertFalse("the banner fades out untouched", vm.state.value.cropSuggestionVisible)
+        assertFalse(vm.state.value.cropEnabled)
+        awaitReal { while (settingsRepo.cropPreferences.first().promptCount("b1") != 1) delay(10) }
+        val autoHidden = settingsRepo.cropPreferences.first()
+        assertNull("auto-hide is not remembered as No thanks", autoHidden.choice("b1"))
+        assertFalse("b1" in autoHidden.disabled)
+
+        val vm2 = cropViewModel(
+            "b1",
+            settingsRepo,
+            FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }),
+            SyntheticCropSource(),
+            bannerAutoHideMs = ReaderViewModel.CROP_BANNER_AUTO_HIDE_MS,
+        )
+        vm2.awaitPhase(ReaderPhase.READY)
+        awaitBannerVisible(vm2)
+        advanceTimeBy(ReaderViewModel.CROP_BANNER_AUTO_HIDE_MS + 200)
+        runCurrent()
+        assertFalse(vm2.state.value.cropSuggestionVisible)
+        awaitReal { while (settingsRepo.cropPreferences.first().promptCount("b1") != 2) delay(10) }
+
+        val vm3 = cropViewModel(
+            "b1",
+            settingsRepo,
+            FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }),
+            SyntheticCropSource(),
+            bannerAutoHideMs = ReaderViewModel.CROP_BANNER_AUTO_HIDE_MS,
+        )
+        vm3.awaitPhase(ReaderPhase.READY)
+        awaitBannerVisible(vm3)
+        advanceTimeBy(ReaderViewModel.CROP_BANNER_AUTO_HIDE_MS + 200)
+        runCurrent()
+        assertFalse(vm3.state.value.cropSuggestionVisible)
+        awaitReal { while (settingsRepo.cropPreferences.first().promptCount("b1") != 3) delay(10) }
+        assertNull("none of the auto-hides became a choice", settingsRepo.cropPreferences.first().choice("b1"))
+
+        val fourthSource = SyntheticCropSource()
+        val vm4 = cropViewModel(
+            "b1",
+            settingsRepo,
+            FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }),
+            fourthSource,
+        )
+        vm4.awaitPhase(ReaderPhase.READY)
+        advanceTimeBy(500)
+        runCurrent()
+        assertFalse("no hint on the fourth open", vm4.state.value.cropSuggestionVisible)
+        assertTrue("no probe runs after the 3-open limit", fourthSource.renders.isEmpty())
+    }
+
+    @Test
+    fun `crop banner auto hide timer pauses while touching and resumes`() = runTest(dispatcher) {
+        book("b1")
+        val settingsRepo = settings()
+        val vm = cropViewModel(
+            "b1",
+            settingsRepo,
+            FakePdfSession(sizeList = List(20) { PdfPageSize(200, 100) }),
+            SyntheticCropSource(),
+            bannerAutoHideMs = ReaderViewModel.CROP_BANNER_AUTO_HIDE_MS,
+        )
+        vm.awaitPhase(ReaderPhase.READY)
+        awaitBannerVisible(vm)
+
+        advanceTimeBy(5_000)
+        runCurrent()
+        vm.setCropSuggestionInteracting(true)
+        advanceTimeBy(20_000)
+        runCurrent()
+        assertTrue("timer is paused while touching/scrolling", vm.state.value.cropSuggestionVisible)
+
+        vm.setCropSuggestionInteracting(false)
+        advanceTimeBy(4_800)
+        runCurrent()
+        assertTrue("the remaining time resumes after release", vm.state.value.cropSuggestionVisible)
+        advanceTimeBy(400)
+        runCurrent()
+        assertFalse("then the banner hides", vm.state.value.cropSuggestionVisible)
     }
 
     @Test

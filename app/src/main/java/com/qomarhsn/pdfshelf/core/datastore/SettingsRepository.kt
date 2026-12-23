@@ -74,7 +74,10 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         CropBookPreferences(
             enabled = prefs[Keys.cropBooks] ?: emptySet(),
             disabled = prefs[Keys.cropBooksDisabled] ?: emptySet(),
-            prompted = prefs[Keys.cropBooksPrompted] ?: emptySet(),
+            promptCounts = decodeCropPromptCounts(
+                prefs[Keys.cropBookPrompts],
+                prefs[Keys.cropBooksPrompted],
+            ),
         )
     }
 
@@ -96,11 +99,16 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    /** Remembers that the first-open crop hint was shown for [bookId]. */
-    suspend fun setCropPrompted(bookId: String) {
+    /** Counts one more first-open crop hint shown for [bookId], capped at the open limit. */
+    suspend fun recordCropPrompt(bookId: String) {
         dataStore.edit { prefs ->
-            val prompted = prefs[Keys.cropBooksPrompted] ?: emptySet()
-            prefs[Keys.cropBooksPrompted] = prompted + bookId
+            val counts = decodeCropPromptCounts(
+                prefs[Keys.cropBookPrompts],
+                prefs[Keys.cropBooksPrompted],
+            ).toMutableMap()
+            counts[bookId] = ((counts[bookId] ?: 0) + 1).coerceAtMost(CropBookPreferences.MAX_PROMPT_OPENS)
+            prefs[Keys.cropBookPrompts] = encodeCropPromptCounts(counts)
+            prefs.remove(Keys.cropBooksPrompted)
         }
     }
 
@@ -109,7 +117,13 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { prefs ->
             prefs[Keys.cropBooks] = (prefs[Keys.cropBooks] ?: emptySet()) - bookId
             prefs[Keys.cropBooksDisabled] = (prefs[Keys.cropBooksDisabled] ?: emptySet()) - bookId
-            prefs[Keys.cropBooksPrompted] = (prefs[Keys.cropBooksPrompted] ?: emptySet()) - bookId
+            val counts = decodeCropPromptCounts(
+                prefs[Keys.cropBookPrompts],
+                prefs[Keys.cropBooksPrompted],
+            ).toMutableMap()
+            counts.remove(bookId)
+            prefs[Keys.cropBookPrompts] = encodeCropPromptCounts(counts)
+            prefs.remove(Keys.cropBooksPrompted)
         }
     }
 
@@ -157,6 +171,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val cropBooks = stringSetPreferencesKey("crop_books")
         val cropBooksDisabled = stringSetPreferencesKey("crop_books_disabled")
         val cropBooksPrompted = stringSetPreferencesKey("crop_books_prompted")
+        val cropBookPrompts = stringSetPreferencesKey("crop_book_prompts")
     }
 
     private object EnumKey {
@@ -187,19 +202,49 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     }
 }
 
-/** Explicit per-book crop choices plus the books whose first-open hint was shown. */
+/** Explicit per-book crop choices plus how many first-open hints were shown per book. */
 data class CropBookPreferences(
     val enabled: Set<String> = emptySet(),
     val disabled: Set<String> = emptySet(),
-    val prompted: Set<String> = emptySet(),
+    val promptCounts: Map<String, Int> = emptyMap(),
 ) {
+    /** Books whose first-open hint was shown at least once. */
+    val prompted: Set<String> get() = promptCounts.keys
+
     /** The user's explicit choice for [bookId], or null when the global default applies. */
     fun choice(bookId: String): Boolean? = when (bookId) {
         in enabled -> true
         in disabled -> false
         else -> null
     }
+
+    /** Opens on which the first-open hint was shown for [bookId]. */
+    fun promptCount(bookId: String): Int = promptCounts[bookId] ?: 0
+
+    companion object {
+        /** The hint is shown on at most this many opens; auto-hide is not a user choice. */
+        const val MAX_PROMPT_OPENS = 3
+    }
 }
+
+private fun decodeCropPromptCounts(encoded: Set<String>?, legacy: Set<String>?): Map<String, Int> {
+    val result = mutableMapOf<String, Int>()
+    // Old builds stored a plain set of prompted ids; each counts as one shown open.
+    legacy?.forEach { result[it] = maxOf(result[it] ?: 0, 1) }
+    encoded?.forEach { token ->
+        val separator = token.lastIndexOf('=')
+        if (separator <= 0) return@forEach
+        val id = token.substring(0, separator)
+        val count = token.substring(separator + 1).toIntOrNull() ?: return@forEach
+        if (id.isNotEmpty() && count > 0) {
+            result[id] = maxOf(result[id] ?: 0, count.coerceAtMost(CropBookPreferences.MAX_PROMPT_OPENS))
+        }
+    }
+    return result
+}
+
+private fun encodeCropPromptCounts(counts: Map<String, Int>): Set<String> =
+    counts.mapTo(mutableSetOf()) { (id, count) -> "$id=$count" }
 
 private const val CHIP_FAVORITES = "favorites"
 private const val CHIP_UNREAD = "unread"

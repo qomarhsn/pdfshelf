@@ -21,6 +21,9 @@ data class VisibleItem(val index: Int, val offset: Int, val size: Int)
 /** The page viewport's top/bottom clearance in screen pixels (see [ReaderGeometry.pageViewportInsets]). */
 data class ReaderViewportInsets(val top: Int, val bottom: Int)
 
+/** Where the crop hint sits above the bottom chrome, and how far page content clears it. */
+data class CropBannerLayout(val bottomOffsetPx: Int, val pageBottomInsetPx: Int)
+
 /**
  * Slider math for the reader's bottom toolbar (user-approved UI batch, item 4): the slider and
  * the page numbers all work in zero-based page units, so the live number preview while dragging
@@ -71,6 +74,26 @@ object ReaderGeometry {
             (if (searchOpen) (searchBarPx - statusBarPx).coerceAtLeast(0) else 0),
         bottom = bottomBandPx + (if (bottomBarVisible) (bottomBarPx - bottomBandPx).coerceAtLeast(0) else 0),
     )
+
+    /**
+     * Bottom placement of the crop suggestion banner: above the bottom toolbar when it is
+     * shown, otherwise above the bottom gesture band. The page content's bottom inset grows
+     * to clear the whole banner, so footnotes, page numbers and the toolbar stay visible.
+     */
+    fun cropBannerLayout(
+        viewportBottomPx: Int,
+        bottomBarPx: Int,
+        bottomBandPx: Int,
+        toolbarVisible: Boolean,
+        bannerHeightPx: Int,
+        bannerShown: Boolean,
+        gapPx: Int,
+    ): CropBannerLayout {
+        if (!bannerShown) return CropBannerLayout(0, viewportBottomPx)
+        val bottomOffset = (if (toolbarVisible) bottomBarPx else bottomBandPx) + gapPx
+        val pageInset = maxOf(viewportBottomPx, bottomOffset + bannerHeightPx + gapPx)
+        return CropBannerLayout(bottomOffset, pageInset)
+    }
 
     /** The item containing the viewport's vertical centre, or null when nothing is visible. */
     fun pageAtCentre(items: List<VisibleItem>, viewportHeight: Int): Int? {

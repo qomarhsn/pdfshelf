@@ -27,7 +27,7 @@ class CropSuggestionTest {
                 hasText = true,
                 detection = detection(),
                 inLibrary = true,
-                prompted = false,
+                promptCount = 0,
                 choice = null,
                 defaultEnabled = false,
             ),
@@ -66,7 +66,7 @@ class CropSuggestionTest {
                 hasText = false,
                 detection = scanned,
                 inLibrary = true,
-                prompted = false,
+                promptCount = 0,
                 choice = null,
                 defaultEnabled = false,
             ),
@@ -76,7 +76,7 @@ class CropSuggestionTest {
                 hasText = false,
                 detection = scanned,
                 inLibrary = false,
-                prompted = false,
+                promptCount = 0,
                 choice = null,
                 defaultEnabled = false,
             ),
@@ -86,7 +86,7 @@ class CropSuggestionTest {
                 hasText = false,
                 detection = scanned,
                 inLibrary = true,
-                prompted = true,
+                promptCount = 3,
                 choice = null,
                 defaultEnabled = false,
             ),
@@ -96,7 +96,7 @@ class CropSuggestionTest {
                 hasText = false,
                 detection = scanned,
                 inLibrary = true,
-                prompted = false,
+                promptCount = 0,
                 choice = false,
                 defaultEnabled = false,
             ),
@@ -106,7 +106,7 @@ class CropSuggestionTest {
                 hasText = false,
                 detection = scanned,
                 inLibrary = true,
-                prompted = false,
+                promptCount = 0,
                 choice = true,
                 defaultEnabled = false,
             ),
@@ -116,10 +116,27 @@ class CropSuggestionTest {
                 hasText = false,
                 detection = scanned,
                 inLibrary = true,
-                prompted = false,
+                promptCount = 0,
                 choice = null,
                 defaultEnabled = true,
             ),
+        )
+    }
+
+    @Test
+    fun suggestionIsAllowedForTheFirstThreeOpensOnly() {
+        val scanned = detection()
+        assertTrue(
+            CropSuggestion.shouldShow(false, scanned, true, promptCount = 0, choice = null, defaultEnabled = false),
+        )
+        assertTrue(
+            CropSuggestion.shouldShow(false, scanned, true, promptCount = 1, choice = null, defaultEnabled = false),
+        )
+        assertTrue(
+            CropSuggestion.shouldShow(false, scanned, true, promptCount = 2, choice = null, defaultEnabled = false),
+        )
+        assertFalse(
+            CropSuggestion.shouldShow(false, scanned, true, promptCount = 3, choice = null, defaultEnabled = false),
         )
     }
 }

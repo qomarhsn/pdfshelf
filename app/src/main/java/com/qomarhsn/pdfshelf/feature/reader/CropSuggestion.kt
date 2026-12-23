@@ -1,5 +1,6 @@
 package com.qomarhsn.pdfshelf.feature.reader
 
+import com.qomarhsn.pdfshelf.core.datastore.CropBookPreferences
 import com.qomarhsn.pdfshelf.core.pdf.crop.CropConfidence
 import com.qomarhsn.pdfshelf.core.pdf.crop.Detection
 
@@ -25,11 +26,11 @@ object CropSuggestion {
         hasText: Boolean,
         detection: Detection?,
         inLibrary: Boolean,
-        prompted: Boolean,
+        promptCount: Int,
         choice: Boolean?,
         defaultEnabled: Boolean,
     ): Boolean = inLibrary &&
-        !prompted &&
+        promptCount < CropBookPreferences.MAX_PROMPT_OPENS &&
         choice == null &&
         !defaultEnabled &&
         looksLikeScannedTextPage(hasText, detection)

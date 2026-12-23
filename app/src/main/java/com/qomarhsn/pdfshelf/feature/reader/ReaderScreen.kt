@@ -70,6 +70,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -95,6 +97,7 @@ import com.qomarhsn.pdfshelf.core.ui.coverSharedElement
 import com.qomarhsn.pdfshelf.core.ui.rememberDocumentPick
 import com.qomarhsn.pdfshelf.core.ui.rememberReducedMotion
 import com.qomarhsn.pdfshelf.feature.library.message
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -174,6 +177,27 @@ fun ReaderScreen(
     // Gap between the screen bottom edge overlays (selection bar, snackbar) and the toolbar card
     // itself: the toolbar's measured height minus the band it pads itself with.
     val bottomBarGap = with(density) { (bottomBarPx - bottomBandPx).coerceAtLeast(0).toDp() }
+    val bannerShown = ready && state.cropSuggestionVisible
+    val bannerHeightPx = remember { mutableIntStateOf(0) }
+    val bannerTouchActive = remember { mutableStateOf(false) }
+    val bannerGapPx = with(density) { CROP_BANNER_GAP_DP.dp.roundToPx() }
+    LaunchedEffect(bannerShown) {
+        if (bannerShown) {
+            if (bannerTouchActive.value) viewModel.setCropSuggestionInteracting(true)
+        } else {
+            delay(CROP_BANNER_FADE_MS)
+            bannerHeightPx.intValue = 0
+        }
+    }
+    val bannerLayout = ReaderGeometry.cropBannerLayout(
+        viewportBottomPx = viewport.bottom,
+        bottomBarPx = bottomBarPx,
+        bottomBandPx = bottomBandPx,
+        toolbarVisible = state.chromeVisible,
+        bannerHeightPx = bannerHeightPx.intValue,
+        bannerShown = bannerShown || bannerHeightPx.intValue > 0,
+        gapPx = bannerGapPx,
+    )
 
     // Saved debounced while reading, and right away when the screen stops or goes away.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -215,6 +239,18 @@ fun ReaderScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val pressed = event.changes.any { it.pressed }
+                        if (pressed != bannerTouchActive.value) {
+                            bannerTouchActive.value = pressed
+                            viewModel.setCropSuggestionInteracting(pressed)
+                        }
+                    }
+                }
+            }
             .background(readerBackground(state.night, state.trueBlack)),
     ) {
         // Crossfade softens the swap from the loading cover to the first rendered page;
@@ -245,7 +281,7 @@ fun ReaderScreen(
                         },
                         modifier = Modifier.padding(
                             top = with(density) { viewport.top.toDp() },
-                            bottom = with(density) { viewport.bottom.toDp() },
+                            bottom = with(density) { bannerLayout.pageBottomInsetPx.toDp() },
                         ),
                     )
                 }
@@ -287,15 +323,22 @@ fun ReaderScreen(
             )
         }
 
-        if (ready && state.cropSuggestionVisible) {
+        AnimatedVisibility(
+            visible = bannerShown,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = with(density) { bannerLayout.bottomOffsetPx.toDp() })
+                .padding(horizontal = 12.dp)
+                .widthIn(max = 480.dp),
+        ) {
             CropSuggestionBanner(
                 onTurnOn = { viewModel.answerCropSuggestion(true) },
                 onDismiss = { viewModel.answerCropSuggestion(false) },
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = with(density) { viewport.top.toDp() } + 8.dp)
-                    .padding(horizontal = 12.dp)
-                    .widthIn(max = 480.dp),
+                    .fillMaxWidth()
+                    .onSizeChanged { bannerHeightPx.intValue = it.height },
             )
         }
 
@@ -829,6 +872,9 @@ private fun KeepScreenOn(enabled: Boolean) {
         onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 }
+
+private const val CROP_BANNER_GAP_DP = 8
+private const val CROP_BANNER_FADE_MS = 220L
 
 private tailrec fun Context.findActivity(): Activity = when (this) {
     is Activity -> this

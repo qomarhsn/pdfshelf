@@ -94,6 +94,7 @@
 
     <!-- Book rows -->
     <string name="book_missing_badge">Missing</string>
+    <string name="book_locked_badge">Locked</string>
     <string name="book_missing_sheet">The file is missing. Relink it to the PDF on this device.</string>
     <string name="book_progress_percent">%1$d%% read</string>
 

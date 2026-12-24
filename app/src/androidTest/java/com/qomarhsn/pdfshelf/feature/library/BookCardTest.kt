@@ -42,13 +42,15 @@ class BookCardTest {
         lastOffset: Float = 0f,
         opened: Boolean = true,
         title: String = "Attention",
+        pageCount: Int = 20,
+        encrypted: Boolean = false,
     ) = BookEntity(
         id = "b1",
         uri = "content://x",
         treeUri = null,
         displayName = "t.pdf",
         title = title,
-        pageCount = 20,
+        pageCount = pageCount,
         sizeBytes = 1L,
         fingerprint = "f",
         coverPath = null,
@@ -59,7 +61,7 @@ class BookCardTest {
         readingMode = null,
         isFavorite = false,
         isMissing = false,
-        isEncrypted = false,
+        isEncrypted = encrypted,
     )
 
     @Test
@@ -78,6 +80,38 @@ class BookCardTest {
         // Track-only border; the meta line stays the page count, not a percent.
         rule.onNodeWithText("20 pages").assertExists()
         rule.onNodeWithText("0% read").assertDoesNotExist()
+    }
+
+    @Test
+    fun gridCardShowsLockedForAProtectedBook() {
+        rule.setContent {
+            MaterialTheme {
+                BookGridCard(
+                    book(0, opened = false, pageCount = 0, encrypted = true),
+                    onClick = {},
+                    onLongClick = {},
+                )
+            }
+        }
+
+        rule.onNodeWithText("Locked").assertExists()
+        rule.onNodeWithText("0 pages").assertDoesNotExist()
+    }
+
+    @Test
+    fun listRowShowsLockedForAProtectedBook() {
+        rule.setContent {
+            MaterialTheme {
+                BookListRow(
+                    book(0, opened = false, pageCount = 0, encrypted = true),
+                    onClick = {},
+                    onLongClick = {},
+                )
+            }
+        }
+
+        rule.onNodeWithText("Locked").assertExists()
+        rule.onNodeWithText("0 pages").assertDoesNotExist()
     }
 
     @Test

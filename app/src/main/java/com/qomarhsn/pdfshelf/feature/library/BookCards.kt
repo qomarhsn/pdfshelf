@@ -182,14 +182,18 @@ private fun DrawScope.drawProgressBorder(
     }
 }
 
-/** "248 pages" / "1 page" from resources. */
+/** "248 pages" / "1 page" from resources; a protected PDF says "Locked" (pages are unknown). */
 @Composable
 fun bookMetaLine(book: BookEntity): String =
-    androidx.compose.ui.res.pluralStringResource(
-        BookFormatting.pageCountRes(book.pageCount),
-        book.pageCount,
-        book.pageCount,
-    )
+    if (book.isEncrypted && book.pageCount <= 0) {
+        stringResource(R.string.book_locked_badge)
+    } else {
+        androidx.compose.ui.res.pluralStringResource(
+            BookFormatting.pageCountRes(book.pageCount),
+            book.pageCount,
+            book.pageCount,
+        )
+    }
 
 /**
  * A fixed-height slot of exactly [lines] text lines: the slot never varies, so cards in a

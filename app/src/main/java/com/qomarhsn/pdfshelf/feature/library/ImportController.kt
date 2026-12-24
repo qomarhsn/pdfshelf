@@ -18,7 +18,9 @@ fun ImportSummary.message(): String = listOfNotNull(
     if (added > 0) pluralStringResource(R.plurals.import_added, added, added) else null,
     if (duplicates > 0) pluralStringResource(R.plurals.import_duplicates, duplicates, duplicates) else null,
     if (failed > 0) pluralStringResource(R.plurals.import_failed, failed, failed) else null,
-).joinToString(" ")
+    // One outcome per line so added / duplicate / failed stay distinct instead of reading as
+    // one run-together sentence (F-Droid review, 1.1.0).
+).joinToString("\n")
 
 data class ImportState(
     val adding: Boolean = false,

@@ -1,54 +1,31 @@
-# F-Droid build metadata for PDFshelf — ready to paste into an fdroiddata checkout as
-# metadata/com.qomarhsn.pdfshelf.yml. See fdroid/README.md for the full submission guide.
-#
-# Fields verified against the Build Metadata Reference (https://f-droid.org/en/docs/Build_Metadata_Reference/)
-# and the fdroidserver source (checkupdates.py) as of 2026-12. Name/Summary/Description are
-# intentionally absent: fdroidserver imports them from fastlane/metadata/android/en-US/ in this
-# repository (the documented best practice). No AntiFeatures apply: no ads, no tracking, no
-# proprietary dependencies, no non-free network services.
-
 Categories:
-  - Reading
+  - Ebook Reader
 License: GPL-3.0-or-later
 AuthorName: qomarhsn
 SourceCode: https://github.com/qomarhsn/pdfshelf
 IssueTracker: https://github.com/qomarhsn/pdfshelf/issues
 Changelog: https://github.com/qomarhsn/pdfshelf/releases
 
+AutoName: PDFshelf
+
 RepoType: git
 Repo: https://github.com/qomarhsn/pdfshelf.git
+Binaries: 
+  https://github.com/qomarhsn/pdfshelf/releases/download/v%v/PDFshelf-v%v-universal.apk
 
 Builds:
-  - versionName: 1.0.0
-    versionCode: 100
-    commit: v1.0.0
-    gradle:
-      - yes
-    output: app/build/outputs/apk/release/app-universal-release.apk
   - versionName: 1.1.0
     versionCode: 110
-    commit: v1.1.0
+    commit: 7d8b83222cda1869739dc237200716d31e80fb3e
+    subdir: app
     gradle:
       - yes
-    output: app/build/outputs/apk/release/app-universal-release.apk
+    prebuild: sed -i 's/isEnable = true/isEnable = false/' build.gradle.kts
 
-CurrentVersion: 1.1.0
-CurrentVersionCode: 110
+AllowedAPKSigningKeys: 2b45d073d016c12be9fee2fc0f9b135fad6ede47790a2d70ef2c274e202e6a51
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags v[0-9]*
-# Anchor on the tracked version.properties (versionName + derived versionCode, kept in sync
-# with app/build.gradle.kts by a unit test). With AutoUpdateMode + this anchor, fdroidserver's
-# bot opens auto-update MRs here for every pushed v* tag.
-UpdateCheckData: 'version.properties|versionCode=([0-9]+)|.|versionName=([0-9]+\.[0-9]+\.[0-9]+)'
-MaintainerNotes: |-
-    The Gradle release outputs five APKs (four ABI splits + universal) that all share one
-    versionCode by design (major*100 + minor*10 + patch), so F-Droid builds and publishes the
-    universal APK only — the output glob above pins it and the split APKs are ignored.
-    UpdateCheckData anchors on version.properties at the repo root (bumped in the same commit
-    as app/build.gradle.kts and pinned by a unit test), so `fdroid checkupdates` picks up every
-    tagged release and AutoUpdateMode: Version lets the fdroidserver bot open the update MR
-    itself. fdroid/README.md keeps the manual Build-entry template as a fallback.
-    The pdfium rendering lib (io.legere:pdfiumandroid) is Apache-2.0 from Maven Central; its
-    prebuilt per-ABI .so files ship inside the Maven AAR (upstream sources public, pdfium
-    itself BSD-3-Clause — both listed in the in-app licence registry).
+UpdateCheckData: version.properties|versionCode=([0-9]+)|.|versionName=([0-9]+\.[0-9]+\.[0-9]+)
+CurrentVersion: 1.1.0
+CurrentVersionCode: 110

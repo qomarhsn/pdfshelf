@@ -2,9 +2,9 @@
 
 Everything needed to submit PDFshelf to the main F-Droid repository:
 
-- `com.qomarhsn.pdfshelf.yml` — the fdroiddata build-metadata file, ready to paste as
-  `metadata/com.qomarhsn.pdfshelf.yml` in a checkout of
-  [fdroid/fdroiddata](https://gitlab.com/fdroid/fdroiddata).
+- `com.qomarhsn.pdfshelf.yml` — the fdroiddata build-metadata file, kept in sync with the
+  current state of the open merge request
+  ([fdroid/fdroiddata!63819](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/63819)).
 - this guide.
 
 Fields were verified against the official docs (as of 2026-12): [Build Metadata
@@ -16,52 +16,54 @@ and the [fdroidserver](https://gitlab.com/fdroid/fdroidserver) source (`checkupd
 ## Prerequisites — check before opening the merge request
 
 1. **The GitHub repo must be PUBLIC.** `Repo: https://github.com/qomarhsn/pdfshelf.git` is
-   cloned by F-Droid's build server; a private repo cannot be submitted or built. This is the
-   hard blocker — flip visibility first.
-2. **Tags `v1.0.0` and `v1.1.0` and their GitHub releases must exist** (the release flow in
+   cloned by F-Droid's build server; a private repo cannot be submitted or built.
+2. **Tags and GitHub releases must exist** (the release flow in
    `.github/workflows/release.yml` creates each release when the tag is pushed; each tag must
-   equal the `pdfshelfVersionName` at that release). The current release is v1.1.0
-   (versionName/versionCode 1.1.0/110), and the recipe keeps the earlier 1.0.0/100 build too.
+   equal the `pdfshelfVersionName` at that release). The open MR pins the current release,
+   v1.1.0 (versionName/versionCode 1.1.0/110), and keeps a single Build entry as packagers asked
+   for a new app.
 3. **Fastlane tree valid** — already in place at `fastlane/metadata/android/en-US/`:
    `title.txt`, `short_description.txt`, `full_description.txt` (mandatory), 7
-   `images/phoneScreenshots/*.png`, `changelogs/100.txt` and `changelogs/110.txt` (named by
-   versionCode, no padding, as F-Droid requires). The app icon comes from the APK
-   automatically; `images/icon.png` is optional and intentionally absent.
+   `images/phoneScreenshots/*.png`, `images/featureGraphic.png`, `images/icon.png`, and
+   `changelogs/100.txt` + `changelogs/110.txt` (named by versionCode, no padding, as F-Droid
+   requires).
 
 ## The metadata file, field by field
 
 | Field | Value | Why |
 | --- | --- | --- |
-| `Categories` | `Reading` | Exists in fdroiddata's `config/categories.yml` ("Ebook Reader" also lists PDF and could be added later). |
+| `Categories` | `Ebook Reader` | Exists in fdroiddata's `config/categories.yml` (also lists PDF). |
 | `License` | `GPL-3.0-or-later` | SPDX id, matches `LICENSE`. |
 | `AuthorName` | `qomarhsn` | Upstream handle. |
 | `SourceCode` / `IssueTracker` / `Changelog` | github.com/qomarhsn/pdfshelf (+ `/issues`, `/releases`) | Changelog is the releases page, per plan. |
+| `AutoName` | `PDFshelf` | F-Droid app name (the fastlane title is imported too). |
 | `RepoType` / `Repo` | `git` / clone URL | Must be public + https. |
-| `Builds` | `1.0.0 / 100 / commit: v1.0.0` and `1.1.0 / 110 / commit: v1.1.0` | Keeps the full release history; the latest entry matches `pdfshelfVersionName` and the `major*100+minor*10+patch` derivation in `app/build.gradle.kts`. |
-| `CurrentVersion` / `CurrentVersionCode` | `1.1.0` / `110` | Names the latest version in the kept build history. |
-| `gradle: yes` | — | No product flavours; fdroidserver runs `assembleRelease`. |
-| `output` | `app/build/outputs/apk/release/app-universal-release.apk` | The Gradle build emits 4 ABI-split APKs + universal, all sharing one versionCode per release (100 for 1.0.0, 110 for 1.1.0) by design. fdroidserver has no ABI-split versionCode support (their Quick Start), so F-Droid ships the universal APK only; the output glob pins it and the splits are ignored. |
-| `AutoUpdateMode: Version` | bare `Version`, no pattern | Current docs/fdroidserver: with `UpdateCheckMode: Tags`, the checked tag is used directly as `commit:` (a `v%v` pattern is only for HTTP mode). |
+| `Binaries` | `https://github.com/qomarhsn/pdfshelf/releases/download/v%v/PDFshelf-v%v-universal.apk` | Reproducible-build check target: the GitHub release's universal APK for tag `v<version>`. |
+| `Builds` | `1.1.0 / 110 / commit: 7d8b83222cda1869739dc237200716d31e80fb3e` | The tag's full commit hash, single current build for a new app. |
+| `subdir` | `app` | `settings.gradle.kts` lives in `app/`; `gradle: yes` runs `assembleRelease` there. |
+| `prebuild` | `sed -i 's/isEnable = true/isEnable = false/' build.gradle.kts` | Disables the ABI splits for F-Droid so the build produces one universal APK (not 4 splits + universal), matching the GitHub release byte for byte and the `Binaries` URL. |
+| `AllowedAPKSigningKeys` | release cert SHA-256 fingerprint | Lets F-Droid's reproducible-build verification accept the upstream release key; update only if the signing key rotates. |
+| `CurrentVersion` / `CurrentVersionCode` | `1.1.0` / `110` | Names the current release in the recipe. |
+| `AutoUpdateMode: Version` | bare `Version`, no pattern | Current docs/fdroidserver: with `UpdateCheckMode: Tags`, the checked tag is used directly as `commit:`. |
 | `UpdateCheckMode: Tags v[0-9]*` | tags like `v1.0.1` | The ` v[0-9]*` suffix filters to release tags only. |
 | `UpdateCheckData` | 4 regex fields against `version.properties` (repo root) | fdroidserver only regexes source files, never Gradle code, and its versionCode regex must capture a plain integer. The tracked `version.properties` exposes `versionName` + derived `versionCode` as plain literals; a unit test pins it to `pdfshelfVersionName` in `app/build.gradle.kts`. |
-| — (absent) | `Name`, `Summary`, `Description`, `AntiFeatures`, `Binaries` | Descriptions are imported from the fastlane tree (documented best practice); no anti-feature applies; reproducible builds not attempted yet, so no `Binaries` verification. |
+| — (absent) | `Name`, `Summary`, `Description`, `AntiFeatures`, `MaintainerNotes`, `output` | Descriptions are imported from the fastlane tree (documented best practice); no anti-feature applies; `MaintainerNotes` was removed at the packager's request; `output` is unnecessary because the prebuild step leaves one APK. |
 
-**Auto-update, spelled out in `MaintainerNotes` too:** our versionCode is *computed in Kotlin*
+**Auto-update, spelled out:** our versionCode is *computed in Kotlin*
 (`versionCodeFrom(pdfshelfVersionName)`), and fdroidserver never runs Gradle code — it only
 regexes files, and its versionCode regex must capture a plain integer. The tracked
 `version.properties` at the repo root gives the scanner exactly that for the current release
-(`versionCode=110` + `versionName=1.1.0` as plain literals; the earlier 1.0.0/100 build entry
-stays in the recipe history), pinned to `pdfshelfVersionName` by a unit test
-(`VersionReferenceTest`) and verified against the pushed tag by the release workflow. With
-`AutoUpdateMode: Version`, the checkupdates bot opens the auto-update MR for every `v*` tag —
-no manual fdroiddata edits needed. The manual Build-entry template below stays as a fallback.
+(`versionCode=110` + `versionName=1.1.0` as plain literals), pinned to `pdfshelfVersionName`
+by a unit test (`VersionReferenceTest`) and verified against the pushed tag by the release
+workflow. With `AutoUpdateMode: Version`, the checkupdates bot opens the auto-update MR for
+every `v*` tag. The manual Build-entry template below stays as a fallback.
 
 ## Step by step
 
-1. Make the repo public; push tag `v1.1.0`; confirm the GitHub release exists. The recipe
-   keeps the earlier `v1.0.0` / 1.0.0 (100) build entry alongside the new 1.1.0 (110) entry.
-2. Fork [fdroid/fdroiddata](https://gitlab.com/fdroid/fdroiddata) on GitLab, clone it, create
-   a branch named after the app id (the convention):
+1. Make sure the repo is public and tag `v1.1.0` and its GitHub release exist (already done);
+   the recipe currently keeps only the 1.1.0 (110) build entry.
+2. Fork [fdroid/fdroiddata](https://gitlab.com/fdroid/fdroiddata) on GitLab, clone it, and use
+   the branch named after the app id (the convention):
    `git checkout -b com.qomarhsn.pdfshelf`.
 3. Copy the yml in: `cp fdroid/com.qomarhsn.pdfshelf.yml <fdroiddata>/metadata/`.
 4. *Optional* — lint locally (packagers run it anyway):
@@ -70,35 +72,39 @@ no manual fdroiddata edits needed. The manual Build-entry template below stays a
    `fdroid rewritemeta com.qomarhsn.pdfshelf` (normalises formatting).
    `fdroid checkupdates --allow-dirty com.qomarhsn.pdfshelf` is expected to succeed — the
    `version.properties` anchor is in place (see above).
-5. Open a merge request against fdroiddata's `master`. The MR template asks for the
-   [Inclusion Policy](https://f-droid.org/en/docs/Inclusion_Policy/) checklist and an
-   "author notified / does not oppose" box — you are the author, so tick it; note the
-   just-made-public repo there.
+5. Open a merge request against fdroiddata's `master` (already open as !63819). The MR
+   template asks for the [Inclusion Policy](https://f-droid.org/en/docs/Inclusion_Policy/)
+   checklist and an "author notified / does not oppose" box — you are the author, so tick it.
 6. What happens next: a packager reviews (queue is realistically weeks), the fdroiddata CI
-   pipeline test-builds your metadata, then the F-Droid build server builds from the
-   `v1.1.0` tag on their infrastructure and **signs with F-Droid's own key** (not yours — the
-   F-Droid APK and your GitHub APK are different binaries). After merge, listing takes
-   roughly 24–48 h; failures show on [monitor.f-droid.org](https://monitor.f-droid.org/).
+   pipeline test-builds your metadata, then the F-Droid build server builds the pinned commit
+   on their infrastructure, verifies it against `Binaries`, and **signs with F-Droid's own
+   key** (not yours — the F-Droid APK and your GitHub APK are different binaries of the same
+   code). After merge, listing takes roughly 24–48 h; failures show on
+   [monitor.f-droid.org](https://monitor.f-droid.org/).
 
 ## Future versions
 
 Each release = bump `pdfshelfVersionName` **and** `version.properties` in the same commit
 (pinned together by the unit test) + `fastlane/metadata/android/en-US/changelogs/<code>.txt`
-+ tag `v<version>` (CI builds the GitHub release). The committed recipe currently keeps both
-`1.0.0`/100 and `1.1.0`/110 entries; never replace old Build entries — only append. The
-pre-wired Tags + `AutoUpdateMode: Version` config then does the rest: the checkupdates bot
-generates the new Build entry (tag as `commit:`, versionName/versionCode from
-`version.properties`) and opens the MR. Manual fallback — append the next Build entry by hand
-(MR to fdroiddata):
++ tag `v<version>` (CI builds the GitHub release, including the `PDFshelf-v<version>-universal.apk`
+asset that `Binaries` expects). With the pre-wired Tags + `AutoUpdateMode: Version` config,
+the checkupdates bot generates the next Build entry and opens the MR. Until this app is merged,
+the open MR must be updated to the newest release: set `versionName` / `versionCode` /
+`commit` (the new tag's full commit hash) / `CurrentVersion` / `CurrentVersionCode`, keeping
+one Build entry as packagers requested. Manual example (next version):
 
 ```yaml
   - versionName: 1.1.1
     versionCode: 111
     commit: v1.1.1
+    subdir: app
     gradle:
       - yes
-    output: app/build/outputs/apk/release/app-universal-release.apk
+    prebuild: sed -i 's/isEnable = true/isEnable = false/' build.gradle.kts
 ```
+
+`fdroid/com.qomarhsn.pdfshelf.yml` in this repo mirrors the MR; it can name the tag in
+`commit:` before the tag exists (the MR uses the tag's full commit hash once pushed).
 
 ## Why PDFshelf qualifies (concrete facts)
 
@@ -119,8 +125,6 @@ generates the new Build entry (tag as `commit:`, versionName/versionCode from
 
 ## Caveats / human checks
 
-- **Repo is PRIVATE today** — flip to public before anything else (also true for the
-  GitHub-release-based install path in the README).
 - `app/build.gradle.kts` uses very recent toolchain versions (AGP 9.5.3, Gradle 9.8.1,
   compileSdk 37.1, JDK 21). The F-Droid buildserver image can lag new Android toolchains by
   weeks; if the first build fails there, the fix is on their side (image update) or an
@@ -129,7 +133,8 @@ generates the new Build entry (tag as `commit:`, versionName/versionCode from
   and **no trailing dot** (fdroidserver strips it, but trimming it upstream is cleaner).
 - Screenshot PNGs: fdroidserver strips EXIF and may recompress; eyeball them once on an
   f-droid.org preview after listing.
-- `commit:` uses the tag name (accepted widely); docs prefer full commit hashes — a packager
-  may rewrite it to the tag's hash.
-- Not attempted: reproducible builds (would let `Binaries:` verify GitHub APKs against
-  F-Droid's); R8/Compose builds are rarely bit-reproducible without dedicated effort.
+- Reproducible builds are enabled: `Binaries` + `AllowedAPKSigningKeys` must keep matching
+  every future GitHub release asset name (`PDFshelf-v<version>-universal.apk`), the release
+  workflow's universal APK, and the signing key.
+- In the fdroiddata MR, `commit:` is the tag's full commit hash; the copy in this repo uses
+  the tag name until the tag exists, then the MR is updated to the pushed hash.

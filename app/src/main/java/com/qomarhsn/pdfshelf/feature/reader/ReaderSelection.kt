@@ -53,35 +53,42 @@ fun ReaderSelectionBar(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
         ) {
-            IconButton(onClick = onCopy) {
-                Icon(Icons.Outlined.ContentCopy, contentDescription = stringResource(R.string.reader_selection_copy))
-            }
-            HighlightPalette.colors.forEachIndexed { index, argb ->
-                val label = stringResource(HighlightPalette.label(index))
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(enabled = canHighlight) { onColor(index) }
-                        .semantics { contentDescription = label },
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .alpha(if (canHighlight) 1f else 0.4f)
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(Color(argb))
-                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)), CircleShape),
-                    )
+            // The actions scroll horizontally on narrow phones; the dismiss button below stays
+            // pinned at the end so "Clear the selection" is always fully visible.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .horizontalScroll(rememberScrollState()),
+            ) {
+                IconButton(onClick = onCopy) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = stringResource(R.string.reader_selection_copy))
                 }
-            }
-            IconButton(onClick = onNote, enabled = canHighlight) {
-                Icon(Icons.Outlined.Notes, contentDescription = stringResource(R.string.reader_selection_note))
+                HighlightPalette.colors.forEachIndexed { index, argb ->
+                    val label = stringResource(HighlightPalette.label(index))
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = canHighlight) { onColor(index) }
+                            .semantics { contentDescription = label },
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .alpha(if (canHighlight) 1f else 0.4f)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color(argb))
+                                .border(BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)), CircleShape),
+                        )
+                    }
+                }
+                IconButton(onClick = onNote, enabled = canHighlight) {
+                    Icon(Icons.Outlined.Notes, contentDescription = stringResource(R.string.reader_selection_note))
+                }
             }
             IconButton(onClick = onDismiss) {
                 Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.cd_reader_selection_close))

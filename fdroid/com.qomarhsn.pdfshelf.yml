@@ -14,9 +14,9 @@ Binaries:
   https://github.com/qomarhsn/pdfshelf/releases/download/v%v/PDFshelf-v%v-universal.apk
 
 Builds:
-  - versionName: 1.1.0
-    versionCode: 110
-    commit: 7d8b83222cda1869739dc237200716d31e80fb3e
+  - versionName: 1.1.1
+    versionCode: 111
+    commit: v1.1.1
     subdir: app
     gradle:
       - yes
@@ -27,5 +27,5 @@ AllowedAPKSigningKeys: 2b45d073d016c12be9fee2fc0f9b135fad6ede47790a2d70ef2c274e2
 AutoUpdateMode: Version
 UpdateCheckMode: Tags v[0-9]*
 UpdateCheckData: version.properties|versionCode=([0-9]+)|.|versionName=([0-9]+\.[0-9]+\.[0-9]+)
-CurrentVersion: 1.1.0
-CurrentVersionCode: 110
+CurrentVersion: 1.1.1
+CurrentVersionCode: 111

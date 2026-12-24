@@ -1,0 +1,4 @@
+Fixes from the F-Droid review
+• Selection toolbar keeps Clear selection visible on narrow phones
+• Protected PDFs show Locked instead of 0 pages in the library
+• Import results list added, duplicate and failed files on separate lines

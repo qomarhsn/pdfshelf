@@ -16,7 +16,7 @@ Binaries:
 Builds:
   - versionName: 1.1.1
     versionCode: 111
-    commit: v1.1.1
+    commit: 8f59d505ba1dd30d00462f0cc9ee319694d3cf88
     subdir: app
     gradle:
       - yes
